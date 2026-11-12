@@ -58,7 +58,8 @@ h3 { font-size: 1rem; }
 .pad { padding: 24px 0; }
 .small { font-size: 12px; }
 code, pre, .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
-svg.ic { width: 16px; height: 16px; fill: currentColor; vertical-align: text-bottom; flex: none; }
+svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: text-bottom; flex: none; }
+svg.ic.solid { fill: currentColor; stroke: none; fill-rule: evenodd; }
 
 /* ---- top bar ---- */
 .top { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--head); color: var(--head-ink); flex-wrap: wrap; }

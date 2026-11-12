@@ -87,32 +87,21 @@
   };
 
   // ---------- little drawings (made with the DOM, no HTML strings) ----------
-  const PATHS = {
-    repo: 'M3 2.5A1.5 1.5 0 0 1 4.5 1H13v11H4.5a.5.5 0 0 0 0 1H13v2H4.5A1.5 1.5 0 0 1 3 13.5z',
-    folder: 'M1 3.5A1.5 1.5 0 0 1 2.5 2h3.3l1.5 1.5h6.2A1.5 1.5 0 0 1 15 5v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 12.5z',
-    file: 'M3 2.5A1.5 1.5 0 0 1 4.5 1H9l4 4v8.5A1.5 1.5 0 0 1 11.5 15h-7A1.5 1.5 0 0 1 3 13.5z',
-    star: 'M8 1.2 10 5.8 15 6.3 11.2 9.6 12.4 14.6 8 12 3.6 14.6 4.8 9.6 1 6.3 6 5.8z',
-    branch: 'M4 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM3.4 5.5h1.2v5H3.4zM4 8.6c3 0 7.200-.4 7.400-3.100h1.200C12.200 9.300 8 10 4 10z',
-    history: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5a5.500 5.500 0 1 1 0 11 5.500 5.500 0 0 1 0-11zM7.300 4h1.400v4.200l2.400 1.400-.7 1.200L7.300 9z',
-    code: 'M5.700 4.300 2 8l3.700 3.700 1-1L4 8l2.700-2.700zM10.300 4.300l-1 1L12 8l-2.700 2.700 1 1L14 8z',
-    plus: 'M7.250 2h1.500v5.250H14v1.500H8.750V14h-1.500V8.750H2v-1.500h5.250z',
-    lock: 'M4 7V5a4 4 0 1 1 8 0v2h.500A1.500 1.500 0 0 1 14 8.500v5a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 13.500v-5A1.500 1.500 0 0 1 3.500 7zm1.500 0h5V5a2.500 2.500 0 0 0-5 0z',
-    gear: 'M7 1h2l.4 1.900 1.400.6 1.600-1.100 1.400 1.400-1.100 1.600.6 1.400L15 7v2l-1.900.4-.6 1.400 1.100 1.600-1.400 1.400-1.600-1.100-1.400.6L9 15H7l-.4-1.900-1.400-.6-1.600 1.100-1.400-1.400 1.100-1.600-.6-1.400L1 9V7l1.900-.4.6-1.400-1.100-1.600 1.400-1.400 1.600 1.100 1.400-.6zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
-    fork: 'M4 2a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM12 2a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM8 11a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM3.400 4.500h1.200v1.300c0 .8.600 1.400 1.400 1.400h4c.8 0 1.400-.6 1.400-1.400V4.500h1.200v1.300c0 1.500-1.200 2.600-2.600 2.600H8.600v2.700H7.400V8.400H6c-1.500 0-2.600-1.200-2.600-2.600z',
-    issue: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.500a5.500 5.500 0 1 1 0 11 5.500 5.500 0 0 1 0-11zM8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
-    tag: 'M1 2h6.500L15 9.500 9.500 15 1 6.500zm3 1.500a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
-    copy: 'M5 1.500h8A1.500 1.500 0 0 1 14.500 3v8A1.500 1.500 0 0 1 13 12.500H5A1.500 1.500 0 0 1 3.500 11V3A1.500 1.500 0 0 1 5 1.500zM1.500 5v8A1.500 1.500 0 0 0 3 14.500h8V13H3V5z',
-  };
+  // icons come from Vadivam (MIT, https://github.com/praveenjuge/vadivam) in vadivam-icons.js; add the class "solid" for the filled version
   const NS = 'http://www.w3.org/2000/svg';
   const icon = (name, cls) => {
+    const spec = (window.__VADIVAM || {})[name];
+    const filled = !!(spec && spec.s && cls && /(^| )solid( |$)/.test(cls));
     const s = document.createElementNS(NS, 'svg');
-    s.setAttribute('viewBox', '0 0 16 16');
-    s.setAttribute('class', 'ic' + (cls ? ' ' + cls : ''));
+    s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('class', ('ic' + (cls ? ' ' + cls : '')).split(' ').filter((c) => c !== 'solid' || filled).join(' '));
     s.setAttribute('aria-hidden', 'true');
-    const p = document.createElementNS(NS, 'path');
-    p.setAttribute('d', PATHS[name]);
-    p.setAttribute('fill-rule', 'evenodd');
-    s.append(p);
+    if (!spec) return s;
+    for (const [tag, attrs] of filled ? spec.s : spec.o) {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      s.append(el);
+    }
     return s;
   };
   const initial = (n) => (n || '?')[0].toUpperCase();
@@ -504,6 +493,7 @@
     const r = info.repo;
     const count = h('span', { class: 'btn small' }, String(info.stars));
     const starLabel = h('span');
+    const starHolder = h('span', { class: 'ico' }, icon('star'));
     const star = h('button', { class: 'btn small', onclick: async () => {
       if (!me) return go('/login');
       const s = await api(base.replace(/^\//, '/r/') + '/star', { method: 'POST' }).catch((e) => toast(e.message));
@@ -511,8 +501,9 @@
       info.starred = s.starred;
       info.stars += s.starred ? 1 : -1;
       paint();
-    } }, icon('star'), starLabel);
+    } }, starHolder, starLabel);
     const paint = () => {
+      put(starHolder, icon('star', info.starred ? 'solid' : ''));
       starLabel.textContent = info.starred ? ' Starred' : ' Star';
       count.textContent = String(info.stars);
     };

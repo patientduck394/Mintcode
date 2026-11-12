@@ -1,0 +1,68 @@
+-- Mintcode database. Safe to run again (every line says IF NOT EXISTS).
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pw TEXT NOT NULL,
+  created INTEGER NOT NULL
+);
+-- kind 'web' = a browser login, 'api' = a token made in Settings for the mint tool
+CREATE TABLE IF NOT EXISTS sessions (
+  hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT,
+  created INTEGER NOT NULL,
+  expires INTEGER
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS repos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL,
+  name TEXT NOT NULL COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  private INTEGER NOT NULL DEFAULT 0,
+  created INTEGER NOT NULL,
+  updated INTEGER NOT NULL,
+  UNIQUE(owner_id, name)
+);
+CREATE INDEX IF NOT EXISTS repos_updated ON repos(updated);
+-- a line is a branch: a name that points at the newest save
+CREATE TABLE IF NOT EXISTS refs (
+  repo_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  head TEXT,
+  PRIMARY KEY (repo_id, name)
+);
+-- a save is a whole snapshot: its tree maps every file path to a content hash
+CREATE TABLE IF NOT EXISTS saves (
+  repo_id INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  parent TEXT,
+  message TEXT NOT NULL,
+  author TEXT NOT NULL,
+  time INTEGER NOT NULL,
+  tree TEXT NOT NULL,
+  PRIMARY KEY (repo_id, id)
+);
+CREATE TABLE IF NOT EXISTS blobs (
+  hash TEXT PRIMARY KEY,
+  enc TEXT NOT NULL,
+  content TEXT NOT NULL,
+  size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS repo_blobs (
+  repo_id INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (repo_id, hash)
+);
+CREATE TABLE IF NOT EXISTS stars (
+  repo_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL,
+  PRIMARY KEY (repo_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS hits (
+  key TEXT NOT NULL,
+  window INTEGER NOT NULL,
+  n INTEGER NOT NULL,
+  PRIMARY KEY (key, window)
+);

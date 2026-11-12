@@ -32,7 +32,7 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || 'Something went wrong!');
+      const err = new Error(data.error || 'Something went wrong! (the server said ' + res.status + ' for ' + path.split('?')[0] + ')');
       err.status = res.status;
       throw err;
     }
@@ -339,7 +339,12 @@
     setTitle('');
     const search = q().get('q') || '';
     document.getElementById('q').value = search;
-    const [ex, mine] = await Promise.all([api('/explore' + qs({ q: search })), me && !search ? api('/users/' + enc(me.username)) : null]);
+    // the list of everyone's repos must load; if only YOUR list fails, the page still opens and says why
+    const [exR, mineR] = await Promise.allSettled([api('/explore' + qs({ q: search })), me && !search ? api('/users/' + enc(me.username)) : Promise.resolve(null)]);
+    if (exR.status === 'rejected') throw exR.reason;
+    const ex = exR.value;
+    const mine = mineR.status === 'fulfilled' ? mineR.value : null;
+    const mineProblem = mineR.status === 'rejected' ? h('p', { class: 'muted small' }, 'Your own repos could not be loaded right now (' + mineR.reason.message + ').') : null;
     const exList = ex.repos.length ? h('div', { class: 'rlist' }, ex.repos.map((r) => repoItem(r))) : h('div', { class: 'empty' }, search ? 'Nothing matched that search!' : 'No public repos yet. Be the first!');
     if (mine) {
       const list = h('div');
@@ -359,7 +364,7 @@
         h('h1', null, 'Where your code lives, kept simple!'),
         h('p', null, 'Mintcode keeps every version of your project safe with Mint, a friendly way to save your work. One command saves everything that changed, with no staging step and no scary words!'),
         h('div', { class: 'row2' }, h('a', { class: 'btn primary', href: '/register', 'data-link': true }, 'Sign up for free'), h('a', { class: 'btn', href: '/docs', 'data-link': true }, 'How Mint works')))) : null,
-      h('div', { class: 'wrap' }, h('h2', null, search ? 'Results for "' + search + '"' : 'Explore repos'), exList));
+      h('div', { class: 'wrap' }, mineProblem, h('h2', null, search ? 'Results for "' + search + '"' : 'Explore repos'), exList));
   }
 
   function authPage(mode) {
@@ -561,11 +566,11 @@
     if (info.forks) aboutList.append(h('li', null, icon('fork'), info.forks + (info.forks === 1 ? ' fork' : ' forks')));
     const licFile = Object.keys(save.tree).find((k) => /^(license|licence|copying)(\.[a-z]+)?$/i.test(k));
     if (licFile) {
-      const li = h('li', null, icon('file'), link(base + '/file' + qs({ line: lineName, at: q().get('at'), path: licFile }), 'License'));
+      const li = h('li', null, icon('law'), link(base + '/file' + qs({ line: lineName, at: q().get('at'), path: licFile }), 'License'));
       aboutList.append(li);
       Promise.all([api('/r/' + enc(owner) + '/' + enc(name) + '/blob/' + save.tree[licFile]), loadLicenses()]).then(([b, lics]) => {
         const l = b.enc === 'utf8' ? detectLicense(b.content, lics) : null;
-        if (l) li.replaceChildren(icon('file'), link(base + '/file' + qs({ line: lineName, at: q().get('at'), path: licFile }), l.name));
+        if (l) li.replaceChildren(icon('law'), link(base + '/file' + qs({ line: lineName, at: q().get('at'), path: licFile }), l.name));
       }).catch(() => {});
     }
     const langSec = h('div', { class: 'sec', hidden: true }, h('h3', null, 'Made with'));

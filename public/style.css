@@ -242,3 +242,56 @@ img.pic { max-width: 100%; display: block; margin: 16px auto; }
 .fview button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
 .fview button[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
 .kd-body { padding: 16px 24px; }
+
+/* ---- forks, marks, issues, licenses, differences ---- */
+.grow { flex: 1; }
+.row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.row2 input { flex: 1 1 160px; min-width: 0; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.modal { position: fixed; inset: 0; z-index: 40; background: rgba(5, 20, 15, .6); display: grid; place-items: start center; padding: 6vh 14px; overflow: auto; }
+.sheet { width: 100%; max-width: 860px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.sheet > .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.licgrid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+@media (min-width: 760px) { .licgrid { grid-template-columns: 250px 1fr; } }
+.liclist { display: flex; flex-direction: column; gap: 2px; max-height: 52vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+.liclist button { font: inherit; text-align: left; background: none; border: 0; color: var(--ink); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.liclist button:hover { background: var(--subtle); }
+.liclist button[aria-pressed="true"] { background: var(--mint-bg); font-weight: 600; box-shadow: inset 3px 0 0 var(--mint); }
+.likind { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 10px 2px; }
+.licpreview { background: var(--subtle); border: 1px solid var(--border-soft); border-radius: 8px; padding: 12px; max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 8px 0; }
+.gof { width: 190px; max-width: 100%; padding: 3px 10px; font-size: 13px; }
+.forkline { margin: -8px 0 10px 24px; }
+.markform b { display: block; margin-bottom: 4px; }
+.markinfo { min-width: 0; }
+.langbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 8px 0; background: var(--border-soft); }
+.langbar span { display: block; height: 100%; }
+.langlist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+.langlist i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.diffentry { border-top: 1px solid var(--border-soft); }
+.diffentry:first-child { border-top: 0; }
+.diffentry > summary { cursor: pointer; list-style: none; }
+.diffentry > summary::-webkit-details-marker { display: none; }
+.diffentry > summary:hover { background: var(--subtle); }
+.dpath { word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: 12px; flex: 1; }
+.diff table { width: 100%; }
+.diff td.sg { width: 1%; padding: 0 6px; color: var(--muted); user-select: none; }
+.diff td.n { min-width: 40px; padding: 0 8px; }
+.diff tr.dadd td { background: var(--add-bg); }
+.diff tr.ddel td { background: var(--del-bg); }
+.diff tr.dadd td.sg { color: var(--add); }
+.diff tr.ddel td.sg { color: var(--del); }
+.diff tr.dskip td { background: var(--mint-bg); color: var(--muted); text-align: center; padding: 2px; font-style: italic; }
+.diff tr:hover td { filter: brightness(.97); }
+.ihead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.ihead h1 { margin: 0; font-size: 1.5rem; word-break: break-word; }
+.istate.open { background: var(--add-bg); color: var(--add); border-color: var(--add); }
+.istate.closed { background: var(--del-bg); color: var(--del); border-color: var(--del); }
+.ititle { font-weight: 600; color: var(--ink); }
+.ititle:hover { color: var(--link); }
+svg.ic.open { color: var(--add); }
+svg.ic.closed { color: var(--del); }
+.icard { margin-bottom: 12px; }
+.icard .hd { gap: 8px; }
+.ibody { padding: 12px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.icard textarea { min-height: 110px; }
+.row .grow { flex: 1; }

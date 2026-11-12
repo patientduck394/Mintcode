@@ -126,9 +126,11 @@ function blobBytes(b) {
 async function getRepo(D, ownerName, repoName, user, needWrite) {
   const row = await D.first('SELECT r.*, u.username AS owner FROM repos r JOIN users u ON u.id=r.owner_id WHERE u.username=? AND r.name=?', ownerName, repoName);
   const isOwner = !!(user && row && user.id === row.owner_id);
-  if (!row || (row.private && !isOwner)) bad('We could not find that repo!', 404);
-  if (needWrite && !isOwner) bad(user ? 'Only the owner can change this repo!' : 'Log in first!', user ? 403 : 401);
+  const collab = !!(user && row && !isOwner && (await D.first('SELECT 1 AS x FROM collaborators WHERE repo_id=? AND user_id=?', row.id, user.id)));
+  if (!row || (row.private && !isOwner && !collab)) bad('We could not find that repo!', 404);
+  if (needWrite && !isOwner && !collab) bad(user ? 'Only the owner can change this repo!' : 'Log in first!', user ? 403 : 401);
   row.isOwner = isOwner;
+  row.isWriter = isOwner || collab;
   return row;
 }
 
@@ -162,6 +164,47 @@ async function moveLine(D, repoId, line, oldHead, newHead) {
   if (r.meta.changes !== 1) bad('Someone changed this line a moment ago. Get the newest saves and try again!', 409);
   await D.run('UPDATE repos SET updated=? WHERE id=?', Date.now(), repoId);
 }
+
+// ---------- newer tables: made automatically the first time the Worker runs after a deploy (schema.sql lists them too) ----------
+const SCHEMA_VERSION = 2;
+const DDL = [
+  'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)',
+  'CREATE TABLE IF NOT EXISTS marks (repo_id INTEGER NOT NULL, name TEXT NOT NULL, save_id TEXT NOT NULL, message TEXT NOT NULL DEFAULT \'\', created INTEGER NOT NULL, PRIMARY KEY (repo_id, name))',
+  'CREATE TABLE IF NOT EXISTS issues (id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL, number INTEGER NOT NULL, user_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT \'\', state TEXT NOT NULL DEFAULT \'open\', created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE (repo_id, number))',
+  'CREATE INDEX IF NOT EXISTS issues_repo ON issues(repo_id, state, number)',
+  'CREATE TABLE IF NOT EXISTS issue_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS issue_comments_issue ON issue_comments(issue_id, id)',
+  'CREATE TABLE IF NOT EXISTS collaborators (repo_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (repo_id, user_id))',
+  'CREATE INDEX IF NOT EXISTS collaborators_user ON collaborators(user_id)',
+  'CREATE TABLE IF NOT EXISTS forks (repo_id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS forks_parent ON forks(parent_id)',
+];
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      let v = 0;
+      try {
+        const r = await env.DB.prepare("SELECT v FROM meta WHERE k='schema'").first();
+        v = r ? parseInt(r.v, 10) || 0 : 0;
+      } catch (e) {
+        v = 0;
+      }
+      if (v >= SCHEMA_VERSION) return;
+      await env.DB.batch(DDL.map((q) => env.DB.prepare(q)));
+      await env.DB.prepare("INSERT INTO meta(k,v) VALUES('schema',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(String(SCHEMA_VERSION)).run();
+    })().catch((e) => {
+      schemaReady = null;
+      throw e;
+    });
+  }
+  return schemaReady;
+}
+
+const cleanLine = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const cleanText = (v, n) => String(v || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, n);
+const MARK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const LANGS = { js: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript', jsx: 'JavaScript', ts: 'TypeScript', tsx: 'TypeScript', py: 'Python', rs: 'Rust', go: 'Go', java: 'Java', kt: 'Kotlin', c: 'C', h: 'C', cpp: 'C++', cc: 'C++', hpp: 'C++', cs: 'C#', rb: 'Ruby', php: 'PHP', swift: 'Swift', html: 'HTML', htm: 'HTML', css: 'CSS', scss: 'SCSS', svelte: 'Svelte', vue: 'Vue', sh: 'Shell', bash: 'Shell', sql: 'SQL', lua: 'Lua', jl: 'Julia', zig: 'Zig', elm: 'Elm', dart: 'Dart', ex: 'Elixir', exs: 'Elixir', hs: 'Haskell', kd: 'Keydown', pas: 'Pascal', gd: 'GDScript', glsl: 'GLSL', wgsl: 'WGSL' };
 
 // ---------- the routes ----------
 async function route(req, env, url) {
@@ -240,7 +283,7 @@ async function route(req, env, url) {
     );
     return json({ repos: rows });
   }
-  if (seg[0] === 'users' && seg[1] && method === 'GET') {
+  if (seg[0] === 'users' && seg[1] && !seg[2] && method === 'GET') {
     const u = await D.first('SELECT id, username, created FROM users WHERE username=?', seg[1]);
     if (!u) bad('We could not find that person!', 404);
     const mine = user && user.id === u.id;
@@ -250,6 +293,15 @@ async function route(req, env, url) {
       u.id
     );
     return json({ user: { username: u.username, created: u.created }, repos });
+  }
+
+  if (seg[0] === 'users' && seg[1] && seg[2] === 'starred' && method === 'GET') {
+    const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[1]);
+    if (!u) bad('We could not find that person!', 404);
+    const rows = await D.all(
+      `SELECT r.name, r.description, r.updated, o.username AS owner, (SELECT COUNT(*) FROM stars x WHERE x.repo_id=r.id) AS stars
+       FROM stars s JOIN repos r ON r.id=s.repo_id JOIN users o ON o.id=r.owner_id WHERE s.user_id=? AND r.private=0 ORDER BY r.updated DESC LIMIT 100`, u.id);
+    return json({ user: { username: u.username }, repos: rows });
   }
 
   // --- making a repo
@@ -274,18 +326,30 @@ async function route(req, env, url) {
     const asOwner = () => {
       if (!repo.isOwner) bad(user ? 'Only the owner can change this repo!' : 'Log in first!', user ? 403 : 401);
     };
+    const asWriter = () => {
+      if (!repo.isWriter) bad(user ? 'Only the owner and collaborators can change this repo!' : 'Log in first!', user ? 403 : 401);
+    };
 
     if (!action && method === 'GET') {
       const lines = await D.all('SELECT name, head FROM refs WHERE repo_id=? ORDER BY name', repo.id);
       const stars = (await D.first('SELECT COUNT(*) AS n FROM stars WHERE repo_id=?', repo.id)).n;
       const starred = user ? !!(await D.first('SELECT 1 AS x FROM stars WHERE repo_id=? AND user_id=?', repo.id, user.id)) : false;
-      return json({ repo: { owner: repo.owner, name: repo.name, description: repo.description, private: !!repo.private, created: repo.created, updated: repo.updated }, lines, stars, starred, isOwner: repo.isOwner });
+      const fk = await D.first('SELECT r.name, u.username AS owner FROM forks f JOIN repos r ON r.id=f.parent_id JOIN users u ON u.id=r.owner_id WHERE f.repo_id=?', repo.id);
+      const forks = (await D.first('SELECT COUNT(*) AS n FROM forks WHERE parent_id=?', repo.id)).n;
+      const openIssues = (await D.first("SELECT COUNT(*) AS n FROM issues WHERE repo_id=? AND state='open'", repo.id)).n;
+      return json({ repo: { owner: repo.owner, name: repo.name, description: repo.description, private: !!repo.private, created: repo.created, updated: repo.updated }, lines, stars, starred, isOwner: repo.isOwner, isWriter: repo.isWriter, forkedFrom: fk || null, forks, openIssues });
     }
     if (!action && method === 'PATCH') {
       asOwner();
       const b = await readJson(req, 5000);
-      await D.run('UPDATE repos SET description=?, private=? WHERE id=?', String(b.description ?? repo.description).slice(0, 200), b.private === undefined ? repo.private : b.private ? 1 : 0, repo.id);
-      return json({ ok: true });
+      let newName = repo.name;
+      if (b.name !== undefined && String(b.name).trim() !== repo.name) {
+        newName = String(b.name).trim();
+        if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(newName) || newName.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
+        if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=? AND id != ?', repo.owner_id, newName, repo.id)) bad('You already have a repo with that name!', 409);
+      }
+      await D.run('UPDATE repos SET name=?, description=?, private=? WHERE id=?', newName, String(b.description ?? repo.description).slice(0, 200), b.private === undefined ? repo.private : b.private ? 1 : 0, repo.id);
+      return json({ ok: true, name: newName });
     }
     if (!action && method === 'DELETE') {
       asOwner();
@@ -294,6 +358,11 @@ async function route(req, env, url) {
         D.stmt('DELETE FROM saves WHERE repo_id=?', repo.id),
         D.stmt('DELETE FROM repo_blobs WHERE repo_id=?', repo.id),
         D.stmt('DELETE FROM stars WHERE repo_id=?', repo.id),
+        D.stmt('DELETE FROM marks WHERE repo_id=?', repo.id),
+        D.stmt('DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repo.id),
+        D.stmt('DELETE FROM issues WHERE repo_id=?', repo.id),
+        D.stmt('DELETE FROM collaborators WHERE repo_id=?', repo.id),
+        D.stmt('DELETE FROM forks WHERE repo_id=? OR parent_id=?', repo.id, repo.id),
         D.stmt('DELETE FROM repos WHERE id=?', repo.id),
         D.stmt('DELETE FROM blobs WHERE hash NOT IN (SELECT hash FROM repo_blobs)'),
       ]);
@@ -333,7 +402,7 @@ async function route(req, env, url) {
 
     // everything below changes the repo
     if (action === 'missing' && method === 'POST') {
-      asOwner();
+      asWriter();
       const b = await readJson(req, 500000);
       const hashes = [...new Set(Array.isArray(b.hashes) ? b.hashes : [])].filter((h) => /^[a-f0-9]{64}$/.test(h)).slice(0, MAX_FILES);
       const have = new Set();
@@ -345,7 +414,7 @@ async function route(req, env, url) {
       return json({ missing: hashes.filter((h) => !have.has(h)) });
     }
     if (action === 'blobs' && method === 'POST') {
-      asOwner();
+      asWriter();
       await rate(D, 'write:' + user.id, 600, 3600);
       const b = await readJson(req, 5 * 1024 * 1024);
       const entries = Object.entries(b.blobs && typeof b.blobs === 'object' ? b.blobs : {});
@@ -363,7 +432,7 @@ async function route(req, env, url) {
       return json({ stored: entries.length });
     }
     if (action === 'send' && method === 'POST') {
-      asOwner();
+      asWriter();
       await rate(D, 'write:' + user.id, 600, 3600);
       const b = await readJson(req, 4 * 1024 * 1024);
       const line = b.line || 'main';
@@ -406,12 +475,13 @@ async function route(req, env, url) {
       return json({ head: prev, saved: saves.length });
     }
     if (action === 'edit' && method === 'POST') {
-      asOwner();
+      asWriter();
       await rate(D, 'write:' + user.id, 600, 3600);
-      const b = await readJson(req, 2 * 1024 * 1024);
+      const b = await readJson(req, 3 * 1024 * 1024);
       const line = b.line || 'main';
       if (!validLine(line)) bad('Bad line name!');
-      if (!validPath(b.path)) bad('That is not a good file path!');
+      // one file (path + content, or path + remove) or several (files: [{ path, content }])
+      const changes = Array.isArray(b.files) ? b.files.slice(0, 20) : [{ path: b.path, content: b.content, remove: b.remove }];
       const head = await lineHead(D, repo.id, line);
       let tree = {};
       if (head) {
@@ -419,20 +489,24 @@ async function route(req, env, url) {
         tree = JSON.parse(cur.tree);
       }
       const stmts = [];
-      if (b.remove) {
-        if (!(b.path in tree)) bad('That file is not in this save!', 404);
-        delete tree[b.path];
-      } else {
-        if (typeof b.content !== 'string') bad('Send the file text!');
-        const bytes = enc.encode(b.content);
-        if (bytes.length > MAX_BLOB) bad('Files over 1 MB are not allowed for now!', 413);
-        const hash = await sha256(bytes);
-        tree[b.path] = hash;
-        stmts.push(D.stmt('INSERT OR IGNORE INTO blobs(hash,enc,content,size) VALUES(?,?,?,?)', hash, 'utf8', b.content, bytes.length));
-        stmts.push(D.stmt('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) VALUES(?,?)', repo.id, hash));
+      for (const c of changes) {
+        if (!c || !validPath(c.path)) bad('That is not a good file path!');
+        if (c.remove) {
+          if (!(c.path in tree)) bad('That file is not in this save!', 404);
+          delete tree[c.path];
+        } else {
+          if (typeof c.content !== 'string') bad('Send the file text!');
+          const bytes = enc.encode(c.content);
+          if (bytes.length > MAX_BLOB) bad('Files over 1 MB are not allowed for now!', 413);
+          const hash = await sha256(bytes);
+          tree[c.path] = hash;
+          stmts.push(D.stmt('INSERT OR IGNORE INTO blobs(hash,enc,content,size) VALUES(?,?,?,?)', hash, 'utf8', c.content, bytes.length));
+          stmts.push(D.stmt('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) VALUES(?,?)', repo.id, hash));
+        }
       }
       if (Object.keys(tree).length > MAX_FILES) bad('Too many files!');
-      const message = String(b.message || (b.remove ? 'Remove ' + b.path : 'Update ' + b.path)).trim().slice(0, 500) || 'Update';
+      const first = changes[0];
+      const message = String(b.message || (changes.length > 1 ? 'Update ' + changes.length + ' files' : first.remove ? 'Remove ' + first.path : 'Update ' + first.path)).trim().slice(0, 500) || 'Update';
       const save = { parent: head || '', message, author: user.username, time: Date.now(), tree };
       save.id = await sha256(canonSave(save));
       stmts.push(D.stmt('INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) VALUES(?,?,?,?,?,?,?)', repo.id, save.id, head || null, message, user.username, save.time, JSON.stringify(tree)));
@@ -440,8 +514,170 @@ async function route(req, env, url) {
       await moveLine(D, repo.id, line, head, save.id);
       return json({ id: save.id });
     }
-    if (action === 'line' && seg[4] && method === 'DELETE') {
+
+    // --- fork: a copy of every save and file, owned by you (files are shared, so it is quick)
+    if (action === 'fork' && method === 'POST') {
+      need();
+      await rate(D, 'fork:' + user.id, 10, 3600);
+      const b = await readJson(req, 1000);
+      const name = String(b.name || repo.name).trim();
+      if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
+      if (!(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=?', repo.id))) bad('That repo is empty, so there is nothing to fork!');
+      if ((await D.first('SELECT COUNT(*) AS n FROM saves WHERE repo_id=?', repo.id)).n > 20000) bad('That repo is too big to fork for now!');
+      if ((await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n >= 50) bad('That is 50 repos already, which is the limit for now!');
+      if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo called ' + name + '. Pick another name!', 409);
+      const now = Date.now();
+      const r = await D.run('INSERT INTO repos(owner_id,name,description,private,created,updated) VALUES(?,?,?,?,?,?)', user.id, name, repo.description, repo.private, now, now);
+      const nid = r.meta.last_row_id;
+      await D.batch([
+        D.stmt('INSERT INTO saves(repo_id,id,parent,message,author,time,tree) SELECT ?,id,parent,message,author,time,tree FROM saves WHERE repo_id=?', nid, repo.id),
+        D.stmt('INSERT INTO refs(repo_id,name,head) SELECT ?,name,head FROM refs WHERE repo_id=?', nid, repo.id),
+        D.stmt('INSERT INTO repo_blobs(repo_id,hash) SELECT ?,hash FROM repo_blobs WHERE repo_id=?', nid, repo.id),
+        D.stmt('INSERT INTO marks(repo_id,name,save_id,message,created) SELECT ?,name,save_id,message,created FROM marks WHERE repo_id=?', nid, repo.id),
+        D.stmt('INSERT INTO forks(repo_id,parent_id) VALUES(?,?)', nid, repo.id),
+      ]);
+      return json({ owner: user.username, name });
+    }
+
+    // --- marks: a name for one special save, like a version number
+    if (action === 'marks' && !seg[4] && method === 'GET') {
+      const rows = await D.all('SELECT m.name, m.save_id, m.message, m.created, s.author, s.time, s.message AS save_message FROM marks m LEFT JOIN saves s ON s.repo_id=m.repo_id AND s.id=m.save_id WHERE m.repo_id=? ORDER BY m.created DESC', repo.id);
+      return json({ marks: rows });
+    }
+    if (action === 'marks' && !seg[4] && method === 'POST') {
+      asWriter();
+      const b = await readJson(req, 2000);
+      const mname = String(b.name || '').trim();
+      if (!MARK_RE.test(mname)) bad('Mark names are letters, numbers, . - and _ (up to 40), like v1.0!');
+      const line = b.line || 'main';
+      const target = b.save || (await lineHead(D, repo.id, line));
+      if (!target || !(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=? AND id=?', repo.id, target))) bad('That save is not in this repo!', 404);
+      if (await D.first('SELECT 1 AS x FROM marks WHERE repo_id=? AND name=?', repo.id, mname)) bad('There is already a mark called ' + mname + '!', 409);
+      await D.run('INSERT INTO marks(repo_id,name,save_id,message,created) VALUES(?,?,?,?,?)', repo.id, mname, target, cleanLine(b.message, 200), Date.now());
+      return json({ ok: true, save: target });
+    }
+    if (action === 'marks' && seg[4] && method === 'DELETE') {
+      asWriter();
+      await D.run('DELETE FROM marks WHERE repo_id=? AND name=?', repo.id, seg[4]);
+      return json({ ok: true });
+    }
+
+    // --- issues
+    if (action === 'issues' && !seg[4] && method === 'GET') {
+      const st = url.searchParams.get('state');
+      const where = st === 'closed' ? "AND i.state='closed'" : st === 'all' ? '' : "AND i.state='open'";
+      const rows = await D.all(`SELECT i.number, i.title, i.state, i.created, i.updated, u.username AS author, (SELECT COUNT(*) FROM issue_comments c WHERE c.issue_id=i.id) AS comments FROM issues i JOIN users u ON u.id=i.user_id WHERE i.repo_id=? ${where} ORDER BY i.number DESC LIMIT 100`, repo.id);
+      const counts = await D.first("SELECT SUM(CASE WHEN state='open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN state='closed' THEN 1 ELSE 0 END) AS closed FROM issues WHERE repo_id=?", repo.id);
+      return json({ issues: rows, open: counts.open || 0, closed: counts.closed || 0 });
+    }
+    if (action === 'issues' && !seg[4] && method === 'POST') {
+      need();
+      await rate(D, 'issue:' + user.id, 20, 3600);
+      const b = await readJson(req, 12000);
+      const title = cleanLine(b.title, 120);
+      if (!title) bad('Give the issue a title!');
+      const body = cleanText(b.body, 5000);
+      const now = Date.now();
+      await D.run('INSERT INTO issues(repo_id,number,user_id,title,body,state,created,updated) SELECT ?, COALESCE(MAX(number),0)+1, ?, ?, ?, \'open\', ?, ? FROM issues WHERE repo_id=?', repo.id, user.id, title, body, now, now, repo.id);
+      const n = (await D.first('SELECT MAX(number) AS n FROM issues WHERE repo_id=? AND user_id=?', repo.id, user.id)).n;
+      return json({ number: n });
+    }
+    if (action === 'issues' && seg[4]) {
+      const num = parseInt(seg[4], 10);
+      const iss = Number.isInteger(num) && (await D.first('SELECT i.id, i.number, i.title, i.body, i.state, i.created, i.updated, i.user_id, u.username AS author FROM issues i JOIN users u ON u.id=i.user_id WHERE i.repo_id=? AND i.number=?', repo.id, num));
+      if (!iss) bad('We could not find that issue!', 404);
+      const canManage = !!user && (repo.isWriter || user.id === iss.user_id);
+      if (!seg[5] && method === 'GET') {
+        const comments = await D.all('SELECT c.id, c.body, c.created, u.username AS author FROM issue_comments c JOIN users u ON u.id=c.user_id WHERE c.issue_id=? ORDER BY c.id', iss.id);
+        return json({ issue: { number: iss.number, title: iss.title, body: iss.body, state: iss.state, created: iss.created, updated: iss.updated, author: iss.author }, comments, canManage });
+      }
+      if (seg[5] === 'comments' && method === 'POST') {
+        need();
+        await rate(D, 'comment:' + user.id, 60, 3600);
+        const b = await readJson(req, 8000);
+        const body = cleanText(b.body, 3000);
+        if (!body) bad('Write something first!');
+        const now = Date.now();
+        await D.batch([D.stmt('INSERT INTO issue_comments(issue_id,user_id,body,created) VALUES(?,?,?,?)', iss.id, user.id, body, now), D.stmt('UPDATE issues SET updated=? WHERE id=?', now, iss.id)]);
+        return json({ ok: true });
+      }
+      if (!seg[5] && method === 'PATCH') {
+        need();
+        if (!canManage) bad('Only the author, the owner and collaborators can change this issue!', 403);
+        const b = await readJson(req, 12000);
+        const state = b.state === undefined ? iss.state : b.state === 'closed' ? 'closed' : 'open';
+        const title = b.title === undefined ? iss.title : cleanLine(b.title, 120) || iss.title;
+        const body = b.body === undefined ? iss.body : cleanText(b.body, 5000);
+        await D.run('UPDATE issues SET state=?, title=?, body=?, updated=? WHERE id=?', state, title, body, Date.now(), iss.id);
+        return json({ ok: true });
+      }
+    }
+
+    // --- collaborators: people besides the owner who can send saves
+    if (action === 'collaborators' && !seg[4] && method === 'GET') {
+      return json({ users: await D.all('SELECT u.username FROM collaborators c JOIN users u ON u.id=c.user_id WHERE c.repo_id=? ORDER BY u.username', repo.id) });
+    }
+    if (action === 'collaborators' && !seg[4] && method === 'POST') {
       asOwner();
+      const b = await readJson(req, 1000);
+      const u = await D.first('SELECT id, username FROM users WHERE username=?', String(b.username || '').trim());
+      if (!u) bad('We could not find that person!', 404);
+      if (u.id === user.id) bad('You already own this repo!');
+      if ((await D.first('SELECT COUNT(*) AS n FROM collaborators WHERE repo_id=?', repo.id)).n >= 20) bad('A repo can have 20 collaborators!');
+      await D.run('INSERT OR IGNORE INTO collaborators(repo_id,user_id) VALUES(?,?)', repo.id, u.id);
+      return json({ ok: true });
+    }
+    if (action === 'collaborators' && seg[4] && method === 'DELETE') {
+      need();
+      if (!repo.isOwner && user.username.toLowerCase() !== String(seg[4]).toLowerCase()) bad('Only the owner can remove other people!', 403);
+      await D.run('DELETE FROM collaborators WHERE repo_id=? AND user_id=(SELECT id FROM users WHERE username=?)', repo.id, seg[4]);
+      return json({ ok: true });
+    }
+
+    // --- every save that changed one file
+    if (action === 'history' && method === 'GET') {
+      const path = url.searchParams.get('path') || '';
+      if (!validPath(path)) bad('That is not a good file path!');
+      const head = await lineHead(D, repo.id, url.searchParams.get('line') || 'main');
+      const list = (await chain(D, repo.id, head, 300, true)).map((x) => ({ ...x, tree: JSON.parse(x.tree) }));
+      const out = [];
+      list.forEach((sv, i) => {
+        const now = sv.tree[path];
+        const before = list[i + 1] ? list[i + 1].tree[path] : undefined;
+        if (now !== before) out.push({ id: sv.id, message: sv.message, author: sv.author, time: sv.time, change: !before ? 'added' : !now ? 'removed' : 'changed', hash: now || null });
+      });
+      return json({ history: out });
+    }
+
+    // --- what the files are made of (counted by file ending)
+    if (action === 'stats' && method === 'GET') {
+      const at = url.searchParams.get('at') || (await lineHead(D, repo.id, url.searchParams.get('line') || 'main'));
+      if (!at) return json({ files: 0, bytes: 0, languages: [] });
+      const sv = await D.first('SELECT tree FROM saves WHERE repo_id=? AND id=?', repo.id, at);
+      if (!sv) bad('We could not find that save!', 404);
+      const tree = JSON.parse(sv.tree);
+      const paths = Object.keys(tree).slice(0, 2000);
+      const sizes = new Map();
+      const hashes = [...new Set(paths.map((p) => tree[p]))];
+      for (let i = 0; i < hashes.length; i += 90) {
+        const part = hashes.slice(i, i + 90);
+        (await D.all(`SELECT hash, size FROM blobs WHERE hash IN (${part.map(() => '?').join(',')})`, ...part)).forEach((r) => sizes.set(r.hash, r.size));
+      }
+      const by = {};
+      let total = 0;
+      for (const p of paths) {
+        const ext = (p.split('.').pop() || '').toLowerCase();
+        const lang = LANGS[ext];
+        const size = sizes.get(tree[p]) || 0;
+        total += size;
+        if (lang) by[lang] = (by[lang] || 0) + size;
+      }
+      const sum = Object.values(by).reduce((a, b) => a + b, 0) || 1;
+      const languages = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, bytes]) => ({ name, bytes, pct: Math.round((bytes * 1000) / sum) / 10 }));
+      return json({ files: Object.keys(tree).length, bytes: total, languages });
+    }
+    if (action === 'line' && seg[4] && method === 'DELETE') {
+      asWriter();
       if (seg[4] === 'main') bad('The main line stays!');
       await D.run('DELETE FROM refs WHERE repo_id=? AND name=?', repo.id, seg[4]);
       return json({ ok: true });
@@ -455,6 +691,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      await ensureSchema(env);
       return await route(req, env, url);
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);

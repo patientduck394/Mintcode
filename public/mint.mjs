@@ -179,6 +179,81 @@ async function checkout(st, tree, oldTree) {
 }
 const when = (t) => new Date(t).toLocaleString();
 
+
+// ---------- line-by-line differences ----------
+function diffLines(a, b) {
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  let ea = a.length, eb = b.length;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  const A = a.slice(s, ea), B = b.slice(s, eb);
+  if (A.length * B.length > 4000000) return null;
+  const n = A.length, m = B.length;
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  for (let i = 0; i < s; i++) ops.push(['=', a[i]]);
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (A[i] === B[j]) { ops.push(['=', A[i]]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) ops.push(['-', A[i++]]);
+    else ops.push(['+', B[j++]]);
+  }
+  while (i < n) ops.push(['-', A[i++]]);
+  while (j < m) ops.push(['+', B[j++]]);
+  for (let k = ea; k < a.length; k++) ops.push(['=', a[k]]);
+  return ops;
+}
+const splitLines = (t) => { if (t === '') return []; const l = t.split('\n'); if (l[l.length - 1] === '') l.pop(); return l; };
+const paint = (code, t) => (process.stdout.isTTY ? `\x1b[${code}m${t}\x1b[0m` : t);
+function showDiff(path, kind, oldText, newText) {
+  say(paint('1', '--- ' + path + '  (' + kind + ')'));
+  if (oldText === null || newText === null) return say('  binary file, no line comparison');
+  const ops = diffLines(splitLines(oldText), splitLines(newText));
+  if (!ops) return say('  too many changes to compare here');
+  const keep = new Array(ops.length).fill(false);
+  ops.forEach((o, i) => { if (o[0] !== '=') for (let k = Math.max(0, i - 3); k <= Math.min(ops.length - 1, i + 3); k++) keep[k] = true; });
+  let skipped = 0;
+  ops.forEach((o, i) => {
+    if (!keep[i]) { skipped++; return; }
+    if (skipped) { say(paint('36', '  ... ' + skipped + ' unchanged line' + (skipped === 1 ? '' : 's') + ' ...')); skipped = 0; }
+    say(o[0] === '+' ? paint('32', '+ ' + o[1]) : o[0] === '-' ? paint('31', '- ' + o[1]) : '  ' + o[1]);
+  });
+  if (skipped) say(paint('36', '  ... ' + skipped + ' unchanged line' + (skipped === 1 ? '' : 's') + ' ...'));
+}
+// the text of a saved file (from this folder if it is here, otherwise from the website); null for a binary file
+async function savedText(st, hash) {
+  if (!hash) return '';
+  let buf;
+  if (fs.existsSync(blobFile(st, hash))) buf = fs.readFileSync(blobFile(st, hash));
+  else {
+    const b = await api(st.config.site, `/r/${st.config.repo}/blob/${hash}`);
+    buf = b.enc === 'b64' ? Buffer.from(b.content, 'base64') : Buffer.from(b.content, 'utf8');
+  }
+  return buf.includes(0) ? null : buf.toString('utf8');
+}
+const flagsOf = (args) => {
+  const out = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i].startsWith('--')) {
+      const k = args[i].slice(2);
+      if (['private', 'force'].includes(k)) out[k] = true;
+      else out[k] = args[++i];
+    } else out._.push(args[i]);
+  }
+  return out;
+};
+const fillLicense = (lic, year, holder) => {
+  let t = lic.text.replace(/<year>/g, year).replace(/<copyright holders>|<owner>|<holder>/g, holder);
+  if (lic.id === '0BSD') t = t.replace(/\bYEAR\b/g, year).replace(/AUTHOR EMAIL/g, holder);
+  return t;
+};
+async function licenseList(site) {
+  const res = await fetch(site + '/licenses.json');
+  if (!res.ok) die('could not get the license list from ' + site);
+  return res.json();
+}
+
 // ---------- the commands ----------
 const commands = {
   async login(args) {
@@ -383,6 +458,140 @@ const commands = {
     say('Put ' + (targets.length ? targets.join(', ') : 'everything') + ' back the way the last save had it!');
   },
 
+  async diff(args) {
+    const st = repoState();
+    const old = treeOf(st, st.head());
+    const { files } = scan(st.root);
+    const d = diff(old, files);
+    if (!dirty(d)) return say('Nothing changed since the last save!');
+    const want = (k) => !args.length || args.some((a) => k === a || k.startsWith(a.replace(/\/$/, '') + '/'));
+    for (const k of d.added.sort().filter(want)) showDiff(k, 'new', '', files[k].buf.includes(0) ? null : files[k].buf.toString('utf8'));
+    for (const k of d.changed.sort().filter(want)) showDiff(k, 'changed', await savedText(st, old[k]), files[k].buf.includes(0) ? null : files[k].buf.toString('utf8'));
+    for (const k of d.removed.sort().filter(want)) showDiff(k, 'removed', await savedText(st, old[k]), '');
+  },
+
+  async show(args) {
+    const st = repoState();
+    let id = args[0] ? null : st.head();
+    if (args[0]) {
+      const dir = path.join(st.M, 'saves');
+      const hit = fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => f.replace(/\.json$/, '')).filter((f) => f.startsWith(args[0])) : [];
+      if (hit.length !== 1) die(hit.length ? 'that matches more than one save, type a few more letters' : 'no save here starts with "' + args[0] + '"');
+      id = hit[0];
+    }
+    if (!id) return say('No saves yet!');
+    const s = readSave(st, id);
+    say(paint('33', 'save ' + s.id) + '\n' + s.author + '  ' + when(s.time) + '\n\n    ' + s.message + '\n');
+    const before = s.parent ? treeOf(st, s.parent) : {};
+    for (const k of Object.keys(s.tree).sort()) {
+      if (!(k in before)) showDiff(k, 'new', '', await savedText(st, s.tree[k]));
+      else if (before[k] !== s.tree[k]) showDiff(k, 'changed', await savedText(st, before[k]), await savedText(st, s.tree[k]));
+    }
+    for (const k of Object.keys(before).sort()) if (!(k in s.tree)) showDiff(k, 'removed', await savedText(st, before[k]), '');
+  },
+
+  undo() {
+    const st = repoState();
+    const list = unsent(st);
+    if (!list.length) die('there is nothing to undo: every save is already on the website!');
+    const last = list[list.length - 1];
+    st.lines[st.config.line] = last.parent || null;
+    fs.rmSync(saveFile(st, last.id), { force: true });
+    st.save();
+    say('Took back the save "' + last.message + '"! Your files were not touched, so mint save will save them again.');
+  },
+
+  async mark(args) {
+    const st = repoState();
+    if (!st.config.repo) die('this folder is not linked yet. Run: mint link owner/name');
+    if (!rc().token) die('log in first: mint login <token>');
+    const [name, ...rest] = args;
+    if (!name) die('usage: mint mark <name> [message]   (for example: mint mark v1.0 "first release")');
+    if (unsent(st).length) die('send your saves first (mint send), so the website has the save you are marking!');
+    if (!st.head()) die('there are no saves to mark yet!');
+    await api(st.config.site, `/r/${st.config.repo}/marks`, { method: 'POST', body: { name, save: st.head(), message: rest.join(' '), line: st.config.line } });
+    say('Marked ' + st.head().slice(0, 8) + ' as "' + name + '"!');
+  },
+
+  async marks() {
+    const st = repoState();
+    if (!st.config.repo) die('this folder is not linked yet. Run: mint link owner/name');
+    const r = await api(st.config.site, `/r/${st.config.repo}/marks`);
+    if (!r.marks.length) return say('No marks yet! Make one with: mint mark v1.0');
+    r.marks.forEach((m) => say(m.name.padEnd(14) + (m.save_id || '').slice(0, 8) + '  ' + when(m.created) + (m.message ? '  ' + m.message : '')));
+  },
+
+  async fork(args) {
+    if (!/^[^/]+\/[^/]+$/.test(args[0] || '')) die('usage: mint fork owner/name');
+    if (!rc().token) die('log in first: mint login <token>');
+    const site = (rc().site || DEFAULT_SITE).replace(/\/$/, '');
+    const r = await api(site, `/r/${args[0]}/fork`, { method: 'POST', body: args[1] ? { name: args[1] } : {} });
+    say('Forked! Your copy is ' + r.owner + '/' + r.name + '. Get it with: mint get ' + r.owner + '/' + r.name);
+  },
+
+  async create(args) {
+    const f = flagsOf(args);
+    const name = f._[0];
+    if (!name) die('usage: mint create <name> [--private] [--description "..."] [--license MIT]');
+    const r = rc();
+    if (!r.token) die('log in first: mint login <token>');
+    const site = (r.site || DEFAULT_SITE).replace(/\/$/, '');
+    const made = await api(site, '/repos', { method: 'POST', body: { name, description: f.description || '', private: !!f.private } });
+    say('Made ' + made.owner + '/' + made.name + ' on the website!');
+    if (f.license) {
+      const lic = (await licenseList(site)).find((l) => l.id.toLowerCase() === f.license.toLowerCase());
+      if (!lic) say('There is no license called "' + f.license + '". Run "mint license" to see the list!');
+      else if (fs.existsSync(path.join(process.cwd(), lic.file))) say(lic.file + ' is already here, so I left it alone!');
+      else { fs.writeFileSync(path.join(process.cwd(), lic.file), fillLicense(lic, String(new Date().getFullYear()), f.name || r.username || made.owner)); say('Wrote ' + lic.file + ' (' + lic.name + ')!'); }
+    }
+    if (!findRoot()) await commands.init([made.owner + '/' + made.name]);
+    else await commands.link([made.owner + '/' + made.name]);
+    say('Next: mint save "first save", then mint send');
+  },
+
+  async license(args) {
+    const f = flagsOf(args);
+    const r = rc();
+    const site = (r.site || DEFAULT_SITE).replace(/\/$/, '');
+    const list = await licenseList(site);
+    if (!f._[0]) {
+      list.forEach((l) => say(l.id.padEnd(20) + l.name + '  (' + l.kind + ')'));
+      return say('\nWrite one into this folder with: mint license MIT');
+    }
+    const lic = list.find((l) => l.id.toLowerCase() === f._[0].toLowerCase());
+    if (!lic) die('there is no license called "' + f._[0] + '". Run "mint license" to see the list!');
+    const file = path.join(process.cwd(), lic.file);
+    if (fs.existsSync(file) && !f.force) die(lic.file + ' is already here. Add --force to replace it!');
+    fs.writeFileSync(file, fillLicense(lic, f.year || String(new Date().getFullYear()), f.name || r.username || 'the authors'));
+    say('Wrote ' + lic.file + ' (' + lic.name + ')! Now: mint save "add a license"');
+  },
+
+  whoami() {
+    const r = rc();
+    say(r.username ? 'You are ' + r.username + ' on ' + (r.site || DEFAULT_SITE) + '!' : 'You are not logged in. Make a token on the website under Settings, then: mint login <token>');
+  },
+  logout() {
+    fs.rmSync(RC, { force: true });
+    say('Logged out of this computer!');
+  },
+
+  async issues() {
+    const st = repoState();
+    if (!st.config.repo) die('this folder is not linked yet. Run: mint link owner/name');
+    const r = await api(st.config.site, `/r/${st.config.repo}/issues?state=open`);
+    if (!r.issues.length) return say('No open issues!');
+    r.issues.forEach((i) => say('#' + String(i.number).padEnd(4) + i.title + paint('2', '  (' + i.author + ', ' + i.comments + ' comment' + (i.comments === 1 ? '' : 's') + ')')));
+  },
+  async issue(args) {
+    const st = repoState();
+    if (!st.config.repo) die('this folder is not linked yet. Run: mint link owner/name');
+    if (!rc().token) die('log in first: mint login <token>');
+    const [title, ...rest] = args;
+    if (!title) die('usage: mint issue "title" ["details"]');
+    const r = await api(st.config.site, `/r/${st.config.repo}/issues`, { method: 'POST', body: { title, body: rest.join(' ') } });
+    say('Made issue #' + r.number + '!');
+  },
+
   help() {
     say(`mint: the friendly version tool for Mintcode
 
@@ -398,6 +607,17 @@ const commands = {
   mint line [name]          list lines, or switch to / start one
   mint restore <file>       put a file back the way the last save had it
   mint restore --all        put every file back (throws away unsaved changes)
+
+  mint diff [file]          see what changed since the last save, line by line
+  mint show [save]          see one save: its message and what it changed
+  mint undo                 take back the last save you have not sent yet (your files stay)
+  mint mark <name> [msg]    give the newest sent save a name, like v1.0
+  mint marks                list the marks
+  mint fork owner/name      make your own copy of a repo on the website
+  mint create <name>        make a new repo (--private, --description "...", --license MIT)
+  mint license [id]         list license templates, or write one into this folder
+  mint issues               list open issues       mint issue "title"  make one
+  mint whoami / mint logout
 
 Put names you want skipped in a file called .mintignore, one per line (for example  dist/  or  *.log ).`);
   },

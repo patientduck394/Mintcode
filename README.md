@@ -37,3 +37,11 @@ Then open the address it prints (usually http://localhost:8787).
 - The `mint` tool is served at /mint.mjs and lives in `public/mint.mjs`. Files over 1 MB are skipped for now, and Mint does not merge yet.
 - License: MIT, the Unlicense or CC0 (your choice). See LICENSE.
 - Keydown: `public/Keydown.js` (a copy of the Keydown engine) is loaded only when a page needs it. A name ending in `.kd` gets a button for the Keydown editor (Source, View, Visual), and README.kd is drawn on the repo page. Rendered Keydown is cleaned again by `public/kd.js` before it reaches the page.
+
+## What Mintcode can do now
+
+- Repos with a License picker (16 standard licenses, from `public/licenses.json`; rebuild it with `tools/build_licenses.py`). A file name with "license" in it gets a License templates button, and the License in a repo's About box is found by reading its LICENSE file
+- Forks, marks (named saves like v1.0, each with a ZIP download), issues with comments, collaborators who can send saves, repo rename, starred repos
+- Line-by-line differences for every save, file history, a Go to file box, a "Made with" language bar, and Download ZIP
+- New `mint` commands: diff, show, undo, mark, marks, fork, create, license, issues, issue, whoami, logout
+- The new tables (marks, issues, issue_comments, collaborators, forks) are made by the Worker itself the first time it runs after a deploy

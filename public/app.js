@@ -754,6 +754,7 @@
         if (ed) ed.destroy();
         visual.replaceChildren();
         ed = K.editor(visual);
+        if (!visual.dataset.watched) { visual.dataset.watched = '1'; window.KdLite.watch(visual); }
         ed.setText(area.value);
         visual.focus();
       }

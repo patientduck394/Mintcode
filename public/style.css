@@ -455,3 +455,29 @@ button:not([class]):hover { background: var(--border-soft); }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; }
 .linkbtn:hover { color: var(--btn); }
 :focus-visible { outline-color: var(--mint); }
+
+/* ===== admin pages, announcements and featured repos ===== */
+.adminbody { margin-top: 16px; }
+.adminbody .box { margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.tile { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; background: var(--bg); color: var(--ink); }
+a.tile:hover { text-decoration: none; border-color: var(--mint); }
+.tile b { font-size: 24px; color: var(--link); }
+.tile span { color: var(--muted); font-size: 13px; }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 110px; margin-top: 10px; }
+.bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.bar i { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--btn); }
+.bar span { font-size: 10px; color: var(--muted); }
+.arow { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border-soft); padding: 10px 0; }
+.box > .arow:first-child, .inpad > .arow:first-of-type { border-top: 0; }
+.inpad { padding: 14px 16px; }
+.arow.inpad { padding: 10px 16px; }
+.arow code { background: var(--subtle); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+.badge.bad { background: var(--del-bg); color: var(--del); border-color: var(--del); }
+.badge.good { background: var(--add-bg); color: var(--add); border-color: var(--add); }
+.checkrow { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+.checkrow input { margin-top: 3px; }
+.announce { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--mint-bg); color: var(--ink); border-bottom: 1px solid var(--mint); padding: 8px 18px; font-size: 14px; font-weight: 600; }
+.featbox { border: 1px solid var(--mint); background: var(--mint-bg); border-radius: 8px; padding: 4px 14px 12px; margin-bottom: 18px; }
+.featbox h3 { margin: 10px 0 6px; }
+.row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }

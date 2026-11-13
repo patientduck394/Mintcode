@@ -314,7 +314,7 @@ function mergeTrees(tb, tt, ts, resolutions) {
 }
 
 // ---------- newer tables: made automatically the first time the Worker runs after a deploy (schema.sql lists them too) ----------
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const DDL = [
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)',
   'CREATE TABLE IF NOT EXISTS marks (repo_id INTEGER NOT NULL, name TEXT NOT NULL, save_id TEXT NOT NULL, message TEXT NOT NULL DEFAULT \'\', created INTEGER NOT NULL, PRIMARY KEY (repo_id, name))',
@@ -347,6 +347,12 @@ const DDL = [
   'CREATE TABLE IF NOT EXISTS repo_settings (repo_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (repo_id, k))',
   // version 4: profile pictures (small, so each is one row)
   'CREATE TABLE IF NOT EXISTS avatars (user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
+  // version 5: admins (suspensions, reports, announcements, featured repos, the activity log)
+  "CREATE TABLE IF NOT EXISTS bans (user_id INTEGER PRIMARY KEY, reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS announcements (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created INTEGER NOT NULL, ends INTEGER)",
+  "CREATE TABLE IF NOT EXISTS repo_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter_id INTEGER NOT NULL, repo_id INTEGER NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, admin TEXT NOT NULL, action TEXT NOT NULL, created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS featured (repo_id INTEGER PRIMARY KEY, created INTEGER NOT NULL)",
 ];
 let schemaReady = null;
 function ensureSchema(env) {
@@ -375,6 +381,57 @@ const cleanText = (v, n) => String(v || '').replace(/\r\n?/g, '\n').replace(/[\u
 const MARK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const LANGS = { js: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript', jsx: 'JavaScript', ts: 'TypeScript', tsx: 'TypeScript', py: 'Python', rs: 'Rust', go: 'Go', java: 'Java', kt: 'Kotlin', c: 'C', h: 'C', cpp: 'C++', cc: 'C++', hpp: 'C++', cs: 'C#', rb: 'Ruby', php: 'PHP', swift: 'Swift', html: 'HTML', htm: 'HTML', css: 'CSS', scss: 'SCSS', svelte: 'Svelte', vue: 'Vue', sh: 'Shell', bash: 'Shell', sql: 'SQL', lua: 'Lua', jl: 'Julia', zig: 'Zig', elm: 'Elm', dart: 'Dart', ex: 'Elixir', exs: 'Elixir', hs: 'Haskell', kd: 'Keydown', pas: 'Pascal', gd: 'GDScript', glsl: 'GLSL', wgsl: 'WGSL' };
 
+// a repo and everything inside it, gone
+async function purgeRepo(D, repoId) {
+  await D.batch([
+        D.stmt('DELETE FROM refs WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM saves WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM repo_blobs WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM stars WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM marks WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM issues WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM collaborators WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM pr_comments WHERE pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM prs WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM issue_labels WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM issue_assignees WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM labels WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM watchers WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM repo_topics WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM repo_settings WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM pins WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM forks WHERE repo_id=? OR parent_id=?', repoId, repoId),
+        D.stmt('DELETE FROM featured WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM repo_reports WHERE repo_id=?', repoId),
+        D.stmt('DELETE FROM repos WHERE id=?', repoId),
+        D.stmt('DELETE FROM blobs WHERE hash NOT IN (SELECT hash FROM repo_blobs)'),
+  ]);
+}
+// a person and everything they made (their repos, issues, pull requests and comments)
+async function purgeUser(D, u) {
+  for (const r of await D.all('SELECT id FROM repos WHERE owner_id=?', u)) await purgeRepo(D, r.id);
+  await D.batch([
+    D.stmt('DELETE FROM issue_comments WHERE user_id=? OR issue_id IN (SELECT id FROM issues WHERE user_id=?)', u, u),
+    D.stmt('DELETE FROM issue_labels WHERE issue_id IN (SELECT id FROM issues WHERE user_id=?)', u),
+    D.stmt('DELETE FROM issue_assignees WHERE user_id=? OR issue_id IN (SELECT id FROM issues WHERE user_id=?)', u, u),
+    D.stmt('DELETE FROM issues WHERE user_id=?', u),
+    D.stmt('DELETE FROM pr_comments WHERE user_id=? OR pr_id IN (SELECT id FROM prs WHERE user_id=?)', u, u),
+    D.stmt('DELETE FROM prs WHERE user_id=?', u),
+    D.stmt('DELETE FROM collaborators WHERE user_id=?', u), D.stmt('DELETE FROM stars WHERE user_id=?', u), D.stmt('DELETE FROM watchers WHERE user_id=?', u),
+    D.stmt('DELETE FROM follows WHERE follower=? OR followee=?', u, u), D.stmt('DELETE FROM notifications WHERE user_id=? OR actor_id=?', u, u),
+    D.stmt('DELETE FROM reactions WHERE user_id=?', u), D.stmt('DELETE FROM pins WHERE user_id=?', u), D.stmt('DELETE FROM profiles WHERE user_id=?', u),
+    D.stmt('DELETE FROM avatars WHERE user_id=?', u), D.stmt('DELETE FROM bans WHERE user_id=?', u), D.stmt('DELETE FROM repo_reports WHERE reporter_id=?', u),
+    D.stmt('DELETE FROM sessions WHERE user_id=?', u), D.stmt('DELETE FROM users WHERE id=?', u),
+  ]);
+}
+const intParam = (v) => (/^\d{1,15}$/.test(String(v ?? '')) ? parseInt(v, 10) : null);
+const isAdmin = (env, user) => !!user && String(env.ADMINS || '').toLowerCase().split(/[\s,]+/).filter(Boolean).includes(user.username.toLowerCase());
+async function siteGet(D, k, def) {
+  const r = await D.first('SELECT v FROM meta WHERE k=?', k);
+  return r ? r.v : def;
+}
+
 // ---------- the routes ----------
 async function route(req, env, url) {
   const D = db(env);
@@ -388,10 +445,113 @@ async function route(req, env, url) {
     if (!origin || origin !== url.origin) bad('That request did not come from this site!', 403);
   }
   const need = () => user || bad('Log in first!', 401);
+  if (method !== 'GET' && method !== 'HEAD' && !['login', 'logout', 'admin'].includes(seg[0]) && !isAdmin(env, user) && (await siteGet(D, 'readonly', '0')) === '1') bad('Mintcode is read-only for a moment while we fix something. Try again soon!', 503);
+
+  // ---------- admins ----------
+  if (seg[0] === 'announcements' && method === 'GET') {
+    return json({ items: await D.all('SELECT id, text, created FROM announcements WHERE ends IS NULL OR ends>? ORDER BY id DESC LIMIT 3', Date.now()), readonly: (await siteGet(D, 'readonly', '0')) === '1' });
+  }
+  if (seg[0] === 'featured' && method === 'GET') {
+    return json({ repos: await D.all('SELECT r.name, r.description, r.updated, u.username AS owner, (SELECT COUNT(*) FROM stars s WHERE s.repo_id=r.id) AS stars FROM featured f JOIN repos r ON r.id=f.repo_id JOIN users u ON u.id=r.owner_id WHERE r.private=0 ORDER BY f.created DESC LIMIT 6') });
+  }
+  if (seg[0] === 'reports' && method === 'POST') {
+    need();
+    await rate(D, 'report:' + user.id, 10, 3600);
+    const b = await readJson(req, 3000);
+    const repo = await getRepo(D, String(b.owner || ''), String(b.repo || ''), user, false);
+    const reason = cleanLine(b.reason, 200);
+    if (!reason) bad('Tell us what is wrong in a few words!');
+    await D.run('INSERT INTO repo_reports(reporter_id,repo_id,reason,created) VALUES(?,?,?,?)', user.id, repo.id, reason, Date.now());
+    return json({ ok: true });
+  }
+  if (seg[0] === 'admin') {
+    need();
+    if (!isAdmin(env, user)) bad('Admins only!', 403);
+    if (method !== 'GET') await D.run('INSERT INTO audit(admin,action,created) VALUES(?,?,?)', user.username, method + ' ' + seg.slice(1).join('/'), Date.now());
+    const n = async (sql, ...a) => (await D.first(sql, ...a)).n;
+    if (seg[1] === 'stats' && method === 'GET') {
+      const since = Date.now() - 14 * 864e5;
+      const day = "strftime('%Y-%m-%d', created/1000, 'unixepoch')";
+      return json({
+        users: await n('SELECT COUNT(*) AS n FROM users'), repos: await n('SELECT COUNT(*) AS n FROM repos WHERE private=0'), privateRepos: await n('SELECT COUNT(*) AS n FROM repos WHERE private=1'),
+        saves: await n('SELECT COUNT(*) AS n FROM saves'), issues: await n('SELECT COUNT(*) AS n FROM issues'), prs: await n('SELECT COUNT(*) AS n FROM prs'),
+        reports: await n('SELECT COUNT(*) AS n FROM repo_reports'), bans: await n('SELECT COUNT(*) AS n FROM bans'),
+        signupDays: await D.all(`SELECT ${day} AS d, COUNT(*) AS n FROM users WHERE created>? GROUP BY d`, since),
+        repoDays: await D.all(`SELECT ${day} AS d, COUNT(*) AS n FROM repos WHERE created>? GROUP BY d`, since),
+        newest: await D.all('SELECT username, created FROM users ORDER BY id DESC LIMIT 6'),
+      });
+    }
+    if (seg[1] === 'users' && !seg[2] && method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
+      const before = intParam(url.searchParams.get('before'));
+      const rows = await D.all(`SELECT u.id, u.username, u.created, (SELECT COUNT(*) FROM repos WHERE owner_id=u.id) AS repos, (SELECT COUNT(*) FROM follows WHERE followee=u.id) AS followers,
+        (SELECT reason FROM bans WHERE user_id=u.id) AS banned_reason, (SELECT COUNT(*) FROM bans WHERE user_id=u.id) AS banned, (SELECT MAX(created) FROM sessions WHERE user_id=u.id) AS last_login
+        FROM users u WHERE u.username LIKE ? ESCAPE '\\' ${before ? 'AND u.id < ?' : ''} ORDER BY u.id DESC LIMIT 30`, '%' + q.replace(/[%_\\]/g, '\\$&') + '%', ...(before ? [before] : []));
+      return json({ users: rows.map((r) => ({ ...r, banned: !!r.banned, admin: isAdmin(env, r) })), cursor: rows.length === 30 ? rows[rows.length - 1].id : null });
+    }
+    if (seg[1] === 'users' && seg[2] && ['ban', 'unban', 'signout', 'password', 'delete'].includes(seg[3]) && method === 'POST') {
+      const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[2]);
+      if (!u) bad('We could not find that person!', 404);
+      if (isAdmin(env, u)) bad('You cannot do that to an admin!', 403);
+      if (seg[3] === 'ban') {
+        const b = await readJson(req, 1000);
+        await D.batch([D.stmt('INSERT INTO bans(user_id,reason,created) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason', u.id, cleanLine(b.reason, 100), Date.now()), D.stmt('DELETE FROM sessions WHERE user_id=?', u.id)]);
+      } else if (seg[3] === 'unban') await D.run('DELETE FROM bans WHERE user_id=?', u.id);
+      else if (seg[3] === 'signout') await D.run('DELETE FROM sessions WHERE user_id=?', u.id);
+      else if (seg[3] === 'password') {
+        const b = await readJson(req, 1000);
+        const pw = String(b.password || '');
+        if (pw.length < 8 || pw.length > 200) bad('Passwords need at least 8 characters!');
+        await D.batch([D.stmt('UPDATE users SET pw=? WHERE id=?', await hashPw(pw), u.id), D.stmt('DELETE FROM sessions WHERE user_id=?', u.id)]);
+      } else await purgeUser(D, u.id);
+      return json({ ok: true });
+    }
+    if (seg[1] === 'repos' && !seg[2] && method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').replace(/[^A-Za-z0-9_.\/-]/g, '').slice(0, 60);
+      const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
+      const rows = await D.all(`SELECT r.name, r.description, r.private, r.updated, r.created, u.username AS owner, (SELECT COUNT(*) FROM saves s WHERE s.repo_id=r.id) AS saves, (SELECT COUNT(*) FROM stars s WHERE s.repo_id=r.id) AS stars,
+        (SELECT COUNT(*) FROM featured f WHERE f.repo_id=r.id) AS featured FROM repos r JOIN users u ON u.id=r.owner_id WHERE r.name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\' ORDER BY r.updated DESC LIMIT 40`, like, like);
+      return json({ repos: rows.map((r) => ({ ...r, private: !!r.private, featured: !!r.featured })) });
+    }
+    if (seg[1] === 'repos' && seg[2] && seg[3] && ['feature', 'unfeature', 'delete'].includes(seg[4]) && method === 'POST') {
+      const r = await D.first('SELECT r.id, r.private FROM repos r JOIN users u ON u.id=r.owner_id WHERE u.username=? AND r.name=?', seg[2], seg[3]);
+      if (!r) bad('We could not find that repo!', 404);
+      if (seg[4] === 'feature') { if (r.private) bad('Only public repos can be featured!'); await D.run('INSERT OR IGNORE INTO featured(repo_id,created) VALUES(?,?)', r.id, Date.now()); }
+      else if (seg[4] === 'unfeature') await D.run('DELETE FROM featured WHERE repo_id=?', r.id);
+      else await purgeRepo(D, r.id);
+      return json({ ok: true });
+    }
+    if (seg[1] === 'reports' && !seg[2] && method === 'GET') {
+      return json({ items: await D.all('SELECT rp.id, rp.reason, rp.created, ru.username AS reporter, u.username AS owner, r.name AS repo FROM repo_reports rp JOIN users ru ON ru.id=rp.reporter_id JOIN repos r ON r.id=rp.repo_id JOIN users u ON u.id=r.owner_id ORDER BY rp.id DESC LIMIT 50') });
+    }
+    if (seg[1] === 'reports' && seg[2] && seg[3] === 'dismiss' && method === 'POST') { await D.run('DELETE FROM repo_reports WHERE id=?', intParam(seg[2])); return json({ ok: true }); }
+    if (seg[1] === 'settings' && method === 'GET') return json({ reg_open: (await siteGet(D, 'reg_open', '1')) !== '0', readonly: (await siteGet(D, 'readonly', '0')) === '1' });
+    if (seg[1] === 'settings' && method === 'POST') {
+      const b = await readJson(req, 2000);
+      const put = (k, v) => D.stmt('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v);
+      const list = [];
+      if (b.reg_open !== undefined) list.push(put('reg_open', b.reg_open ? '1' : '0'));
+      if (b.readonly !== undefined) list.push(put('readonly', b.readonly ? '1' : '0'));
+      if (list.length) await D.batch(list);
+      return json({ ok: true });
+    }
+    if (seg[1] === 'announcements' && method === 'GET') return json({ items: await D.all('SELECT id, text, created, ends FROM announcements ORDER BY id DESC LIMIT 20') });
+    if (seg[1] === 'announcements' && !seg[2] && method === 'POST') {
+      const b = await readJson(req, 1500);
+      const text = cleanLine(b.text, 280);
+      if (!text) bad('Write the announcement first!');
+      const days = Math.min(90, Math.max(0, parseInt(b.days, 10) || 0));
+      const r = await D.run('INSERT INTO announcements(text,created,ends) VALUES(?,?,?)', text, Date.now(), days ? Date.now() + days * 864e5 : null);
+      return json({ ok: true, id: r.meta.last_row_id });
+    }
+    if (seg[1] === 'announcements' && seg[2] && method === 'DELETE') { await D.run('DELETE FROM announcements WHERE id=?', intParam(seg[2])); return json({ ok: true }); }
+    if (seg[1] === 'audit' && method === 'GET') return json({ items: await D.all('SELECT admin, action, created FROM audit ORDER BY id DESC LIMIT 100') });
+  }
 
   // --- accounts
   if (seg[0] === 'register' && method === 'POST') {
     await rate(D, 'reg:' + ip, 6, 3600);
+    if ((await siteGet(D, 'reg_open', '1')) === '0') bad('New sign-ups are paused for a little while. Please come back soon!', 403);
     const b = await readJson(req, 10000);
     const name = String(b.username || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{2,19}$/i.test(name)) bad('Usernames are 3 to 20 letters, numbers, - or _!');
@@ -411,6 +571,8 @@ async function route(req, env, url) {
     const row = await D.first('SELECT id, username, pw FROM users WHERE username=?', name);
     const ok = row ? await checkPw(String(b.password || ''), row.pw) : (await hashPw('x'), false);
     if (!ok) bad('That username or password is not right!', 401);
+    const ban = await D.first('SELECT reason FROM bans WHERE user_id=?', row.id);
+    if (ban) bad('This account is suspended' + (ban.reason ? ': ' + ban.reason : '') + '.', 403);
     const token = await newSession(D, row.id, 'web');
     return json({ user: { username: row.username } }, 200, { 'set-cookie': cookie(req, token, 2592000) });
   }
@@ -419,7 +581,7 @@ async function route(req, env, url) {
     if (m) await D.run("DELETE FROM sessions WHERE hash=? AND kind='web'", await sha256(m[1]));
     return json({ ok: true }, 200, { 'set-cookie': cookie(req, '', 0) });
   }
-  if (seg[0] === 'me' && method === 'GET') return json({ user: user ? { username: user.username } : null });
+  if (seg[0] === 'me' && !seg[1] && method === 'GET') return json({ user: user ? { username: user.username, admin: isAdmin(env, user) } : null });
 
   // --- tokens for the mint tool
   if (seg[0] === 'tokens') {
@@ -676,28 +838,7 @@ async function route(req, env, url) {
     }
     if (!action && method === 'DELETE') {
       asOwner();
-      await D.batch([
-        D.stmt('DELETE FROM refs WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM saves WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM repo_blobs WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM stars WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM marks WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repo.id),
-        D.stmt('DELETE FROM issues WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM collaborators WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM pr_comments WHERE pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repo.id),
-        D.stmt('DELETE FROM prs WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM issue_labels WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repo.id),
-        D.stmt('DELETE FROM issue_assignees WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repo.id),
-        D.stmt('DELETE FROM labels WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM watchers WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM repo_topics WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM repo_settings WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM pins WHERE repo_id=?', repo.id),
-        D.stmt('DELETE FROM forks WHERE repo_id=? OR parent_id=?', repo.id, repo.id),
-        D.stmt('DELETE FROM repos WHERE id=?', repo.id),
-        D.stmt('DELETE FROM blobs WHERE hash NOT IN (SELECT hash FROM repo_blobs)'),
-      ]);
+      await purgeRepo(D, repo.id);
       return json({ ok: true });
     }
     if (action === 'star' && method === 'POST') {

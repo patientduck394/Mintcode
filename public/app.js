@@ -176,6 +176,7 @@
       nav.append(
         h('a', { class: 'bell', href: '/notifications', 'data-link': true, title: 'Notifications (g then n)', 'aria-label': 'Notifications' }, icon('bell'), me.unread ? h('span', { class: 'bdg' }, me.unread > 99 ? '99+' : me.unread) : null),
         h('a', { class: 'hbtn', href: '/new', 'data-link': true, title: 'Make a new repo' }, '+ New'),
+        me.admin ? h('a', { href: '/admin', 'data-link': true }, 'Admin') : null,
         h('a', { href: '/settings', 'data-link': true }, 'Settings'),
         h('a', { href: '/' + me.username, 'data-link': true, title: 'Your profile' }, avatar(me.username))
       );
@@ -447,6 +448,8 @@
     const ex = exR.value;
     const mine = mineR.status === 'fulfilled' ? mineR.value : null;
     const mineProblem = mineR.status === 'rejected' ? h('p', { class: 'muted small' }, 'Your own repos could not be loaded right now (' + mineR.reason.message + ').') : null;
+    const feat = !search && !topic ? await api('/featured').catch(() => ({ repos: [] })) : { repos: [] };
+    const featRow = feat.repos.length ? h('div', { class: 'featbox' }, h('h3', null, 'Featured'), h('div', { class: 'rlist' }, feat.repos.map((r) => repoItem(r)))) : null;
     const exList = ex.repos.length ? h('div', { class: 'rlist' }, ex.repos.map((r) => repoItem(r))) : h('div', { class: 'empty' }, search ? 'Nothing matched that search!' : 'No public repos yet. Be the first!');
     if (mine) {
       const list = h('div');
@@ -458,7 +461,7 @@
       draw('');
       show(h('div', { class: 'wrap' }, h('div', { class: 'dash' },
         h('aside', { class: 'sidelist' }, h('h3', null, 'Your repos ', h('a', { class: 'btn primary small', href: '/new', 'data-link': true }, icon('plus'), 'New')), find, list),
-        h('section', null, h('h2', null, 'Explore'), topicRow, exList))));
+        h('section', null, featRow, h('h2', null, 'Explore'), topicRow, exList))));
       return;
     }
     show(
@@ -466,7 +469,7 @@
         h('h1', null, 'Where your code lives, kept simple!'),
         h('p', null, 'Mintcode keeps every version of your project safe with Mint, a friendly way to save your work. One command saves everything that changed, with no staging step and no scary words!'),
         h('div', { class: 'row2' }, h('a', { class: 'btn primary', href: '/register', 'data-link': true }, 'Sign up for free'), h('a', { class: 'btn', href: '/docs', 'data-link': true }, 'How Mint works')))) : null,
-      h('div', { class: 'wrap' }, mineProblem, h('h2', null, topic ? 'Repos about "' + topic + '"' : search ? 'Results for "' + search + '"' : 'Explore repos'), topicRow, exList));
+      h('div', { class: 'wrap' }, mineProblem, featRow, h('h2', null, topic ? 'Repos about "' + topic + '"' : search ? 'Results for "' + search + '"' : 'Explore repos'), topicRow, exList));
   }
 
   function authPage(mode) {
@@ -750,7 +753,7 @@
     const tabLink = (id, label, ic, href) => h('a', { href, 'data-link': true, class: tab === id ? 'on' : '' }, icon(ic), label);
     return h('div', { class: 'rtop' }, h('div', { class: 'in' },
       h('div', { class: 'rtitle' }, icon('repo'), link('/' + r.owner, r.owner), h('span', { class: 'sl' }, '/'), link(base, r.name), h('span', { class: 'badge' }, r.private ? 'Private' : 'Public'),
-        h('div', { class: 'acts' }, watchBtn, h('span', { class: 'btn-group' }, h('button', { class: 'btn small', type: 'button', title: 'Make your own copy', onclick: safe(() => forkRepo(info)) }, icon('fork'), ' Fork'), h('span', { class: 'btn small' }, String(info.forks || 0))), h('span', { class: 'btn-group' }, star, count))),
+        h('div', { class: 'acts' }, watchBtn, info.isOwner ? null : h('button', { class: 'btn small', type: 'button', title: 'Tell the admins about a problem with this repo', onclick: safe(async () => { if (!me) return go('/login'); const reason = prompt('What is wrong with this repo? (a few words)'); if (!reason) return; await api('/reports', { method: 'POST', body: { owner: r.owner, repo: r.name, reason } }); toast('Thank you! The admins will take a look!'); }) }, 'Report'), h('span', { class: 'btn-group' }, h('button', { class: 'btn small', type: 'button', title: 'Make your own copy', onclick: safe(() => forkRepo(info)) }, icon('fork'), ' Fork'), h('span', { class: 'btn small' }, String(info.forks || 0))), h('span', { class: 'btn-group' }, star, count))),
       info.forkedFrom ? h('div', { class: 'muted small forkline' }, 'forked from ', link('/' + info.forkedFrom.owner + '/' + info.forkedFrom.name, info.forkedFrom.owner + '/' + info.forkedFrom.name)) : null,
       h('nav', { class: 'utabs' },
         tabLink('files', 'Files', 'code', base + qs({ line: lineName })),
@@ -1517,6 +1520,122 @@
   }
 
   // ---------- the router ----------
+  // ---------- admins ----------
+  async function adminPage() {
+    if (!me || !me.admin) return show(h('div', { class: 'wrap' }, h('div', { class: 'box inpad' }, h('h2', null, 'Admins only'), link('/', 'Back to Mintcode'))));
+    setTitle('Admin');
+    const TABS = [['overview', 'Overview'], ['people', 'People'], ['repos', 'Repos'], ['reports', 'Reports'], ['site', 'Site'], ['audit', 'Activity log']];
+    const tab = TABS.some((t) => t[0] === q().get('tab')) ? q().get('tab') : 'overview';
+    const tabs = h('nav', { class: 'utabs' }, TABS.map(([k, l]) => h('a', { href: '/admin' + (k === 'overview' ? '' : '?tab=' + k), 'data-link': true, class: tab === k ? 'on' : '' }, l)));
+    const body = tab === 'people' ? adminPeople() : tab === 'repos' ? adminRepos() : tab === 'reports' ? await adminReports() : tab === 'site' ? await adminSite() : tab === 'audit' ? await adminAudit() : await adminOverview();
+    show(h('div', { class: 'wrap' }, h('h1', null, 'Admin'), tabs, h('div', { class: 'adminbody' }, body)));
+  }
+  async function adminOverview() {
+    const s = await api('/admin/stats');
+    const set = await api('/admin/settings');
+    const days = (rows) => { const out = []; for (let i = 13; i >= 0; i--) { const k = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); out.push({ k, n: (rows.find((x) => x.d === k) || {}).n || 0 }); } return out; };
+    const chart = (title, rows) => { const d = days(rows); const max = Math.max(1, ...d.map((x) => x.n)); return box(h('div', { class: 'inpad' }, h('h3', null, title), h('div', { class: 'bars', role: 'img', 'aria-label': title }, d.map((x) => h('div', { class: 'bar', title: x.k + ': ' + x.n }, h('i', { style: 'height:' + Math.round((x.n / max) * 100) + '%' }), h('span', null, x.k.slice(8))))))); };
+    const tile = (n, l, to) => h(to ? 'a' : 'div', to ? { class: 'tile', href: to, 'data-link': true } : { class: 'tile' }, h('b', null, n), h('span', null, l));
+    return h('div', null,
+      !set.reg_open || set.readonly ? h('div', { class: 'announce' }, h('span', null, (set.readonly ? 'Read-only mode is ON. ' : '') + (!set.reg_open ? 'New sign-ups are paused.' : '')), h('a', { class: 'btn small', href: '/admin?tab=site', 'data-link': true }, 'Change')) : null,
+      h('div', { class: 'tiles' }, tile(s.users, 'people', '/admin?tab=people'), tile(s.repos, 'public repos', '/admin?tab=repos'), tile(s.privateRepos, 'private repos'), tile(s.saves, 'saves'), tile(s.issues, 'issues'), tile(s.prs, 'pull requests'), tile(s.reports, 'open reports', '/admin?tab=reports'), tile(s.bans, 'suspended')),
+      chart('New people, last 14 days', s.signupDays), chart('New repos, last 14 days', s.repoDays),
+      box(h('div', { class: 'inpad' }, h('h3', null, 'Newest people'), s.newest.map((u) => h('div', { class: 'arow' }, link('/' + u.username, '@' + u.username), h('span', { class: 'muted small' }, ago(u.created)))))));
+  }
+  function adminPeople() {
+    const wrap = h('div');
+    const list = box();
+    const more = h('div', { class: 'more' });
+    const find = h('input', { type: 'search', placeholder: 'Find a person', 'aria-label': 'Find a person', maxlength: 30 });
+    let cursor = null, term = '', tm = 0;
+    const row = (u) => {
+      const post = (suffix, body) => api('/admin/users/' + enc(u.username) + '/' + suffix, { method: 'POST', body });
+      const act = (label, fn, cls) => h('button', { type: 'button', class: cls || '', onclick: safe(async (e) => { const d = e.currentTarget.closest('details'); if (d) d.removeAttribute('open'); await fn(); }) }, label);
+      const menu = u.admin ? null : h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Actions'), h('div', { class: 'pop right' },
+        act(u.banned ? 'Lift suspension' : 'Suspend', async () => { if (u.banned) await post('unban'); else { const why = prompt('Why? (shown to them)'); if (why === null) return; await post('ban', { reason: why }); } toast('Done!'); load(true); }),
+        act('Sign out everywhere', async () => { await post('signout'); toast('Signed out everywhere!'); }),
+        act('Set a new password', async () => { const pw = prompt('New password for @' + u.username + ' (8 or more characters):'); if (!pw) return; await post('password', { password: pw }); toast('Password changed, and they were signed out!'); }),
+        act('Delete the account and its repos', async () => { if (prompt('Type ' + u.username + ' to delete the account and everything in it for good:') !== u.username) return toast('Cancelled!'); await post('delete'); toast('Deleted!'); load(true); }, 'danger')));
+      return h('div', { class: 'arow inpad' }, h('div', null, link('/' + u.username, '@' + u.username), u.admin ? h('span', { class: 'badge' }, 'Admin') : null, u.banned ? h('span', { class: 'badge bad' }, 'Suspended' + (u.banned_reason ? ': ' + u.banned_reason : '')) : null,
+        h('div', { class: 'muted small' }, 'Joined ' + ago(u.created) + ' · ' + u.repos + ' repos · ' + u.followers + ' followers · ' + (u.last_login ? 'signed in ' + ago(u.last_login) : 'never signed in'))), menu);
+    };
+    const load = safe(async (fresh) => {
+      if (fresh === true) { cursor = null; list.replaceChildren(); }
+      more.replaceChildren();
+      const r = await api('/admin/users?q=' + enc(term) + (cursor ? '&before=' + cursor : ''));
+      if (!r.users.length && !list.children.length) list.append(h('div', { class: 'empty' }, 'Nobody found!'));
+      r.users.forEach((u) => list.append(row(u)));
+      cursor = r.cursor;
+      if (cursor) more.append(h('button', { class: 'btn', type: 'button', onclick: load }, 'Load more'));
+    });
+    find.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { term = find.value.trim(); load(true); }, 250); });
+    put(wrap, h('div', { class: 'row2' }, find), list, more);
+    load(true);
+    return wrap;
+  }
+  function adminRepos() {
+    const wrap = h('div');
+    const list = box();
+    const find = h('input', { type: 'search', placeholder: 'Find a repo or an owner', 'aria-label': 'Find a repo', maxlength: 60 });
+    let tm = 0, term = '';
+    const load = safe(async () => {
+      const r = await api('/admin/repos?q=' + enc(term));
+      const post = (x, suffix) => api('/admin/repos/' + enc(x.owner) + '/' + enc(x.name) + '/' + suffix, { method: 'POST' });
+      put(list, r.repos.length ? r.repos.map((x) => h('div', { class: 'arow inpad' }, h('div', null, link('/' + x.owner + '/' + x.name, x.owner + ' / ' + x.name), h('span', { class: 'badge' }, x.private ? 'Private' : 'Public'), x.featured ? h('span', { class: 'badge good' }, 'Featured') : null,
+        h('div', { class: 'muted small' }, x.saves + ' saves · ' + x.stars + ' stars · updated ' + ago(x.updated) + (x.description ? ' · ' + x.description : ''))),
+        h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Actions'), h('div', { class: 'pop right' },
+          x.private ? null : h('button', { type: 'button', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); await post(x, x.featured ? 'unfeature' : 'feature'); toast(x.featured ? 'No longer featured!' : 'Featured on the front page!'); load(); }) }, x.featured ? 'Stop featuring' : 'Feature on the front page'),
+          h('button', { type: 'button', class: 'danger', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); if (!confirm('Delete ' + x.owner + '/' + x.name + ' and all its saves, issues and pull requests?')) return; await post(x, 'delete'); toast('Deleted!'); load(); }) }, 'Delete the repo'))))) : h('div', { class: 'empty' }, 'No repos found!'));
+    });
+    find.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { term = find.value.trim(); load(); }, 250); });
+    put(wrap, h('div', { class: 'row2' }, find), list);
+    load();
+    return wrap;
+  }
+  async function adminReports() {
+    const r = await api('/admin/reports');
+    const list = box();
+    const draw = (items) => put(list, items.length ? items.map((it) => h('div', { class: 'arow inpad' }, h('div', null, h('div', { class: 'muted small' }, 'Reported by @' + it.reporter + ' ' + ago(it.created)), h('b', null, it.reason), h('div', null, link('/' + it.owner + '/' + it.repo, it.owner + ' / ' + it.repo))),
+      h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/admin/reports/' + it.id + '/dismiss', { method: 'POST' }); items = items.filter((x) => x !== it); draw(items); }) }, 'Dismiss'))) : h('div', { class: 'empty' }, 'No reports. All calm!'));
+    draw(r.items);
+    return list;
+  }
+  async function adminSite() {
+    const set = await api('/admin/settings');
+    const save = (patch) => api('/admin/settings', { method: 'POST', body: patch });
+    const toggle = (label, hint, on, key) => { const cb = h('input', { type: 'checkbox', checked: on, onchange: safe(async () => { await save({ [key]: cb.checked }); toast('Saved!'); }) }); return h('label', { class: 'checkrow' }, cb, h('span', null, h('b', null, label), h('div', { class: 'muted small' }, hint))); };
+    const err = errBox();
+    const text = h('input', { placeholder: 'Announcement for everyone', maxlength: 280, 'aria-label': 'Announcement' });
+    const days = h('select', { 'aria-label': 'How long' }, [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['0', 'Until removed']].map(([v, l]) => h('option', { value: v }, l)));
+    const list = h('div');
+    const draw = async () => {
+      const r = await api('/admin/announcements');
+      put(list, r.items.map((a) => h('div', { class: 'arow' }, h('span', null, a.text, h('div', { class: 'muted small' }, ago(a.created) + (a.ends ? ', ends ' + new Date(a.ends).toLocaleDateString() : ''))), h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/admin/announcements/' + a.id, { method: 'DELETE' }); draw(); }) }, 'Remove'))));
+    };
+    await draw();
+    return h('div', null,
+      box(h('div', { class: 'inpad' }, h('h3', null, 'Site controls'),
+        toggle('New sign-ups are open', 'Turn off to pause registrations.', set.reg_open, 'reg_open'),
+        toggle('Read-only mode', 'Nobody but admins can save, edit or post anything. Handy while you fix something!', set.readonly, 'readonly'))),
+      box(h('div', { class: 'inpad' }, h('h3', null, 'Announcements'), h('div', { class: 'row2' }, text, days, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/admin/announcements', { method: 'POST', body: { text: text.value, days: parseInt(days.value, 10) } }); text.value = ''; draw(); toast('Posted!'); }) }, 'Post')), err, list)));
+  }
+  async function adminAudit() {
+    const r = await api('/admin/audit');
+    return box(r.items.length ? r.items.map((a) => h('div', { class: 'arow inpad' }, h('span', null, h('b', null, '@' + a.admin), ' ', h('code', null, a.action)), h('span', { class: 'muted small' }, new Date(a.created).toLocaleString()))) : h('div', { class: 'empty' }, 'Nothing yet!'));
+  }
+  async function showAnnouncements() {
+    try {
+      const { items, readonly } = await api('/announcements');
+      let seen = [];
+      try { seen = (localStorage.getItem('mint_ann_seen') || '').split(',').filter(Boolean); } catch (e) {}
+      const fresh = items.filter((a) => !seen.includes(String(a.id)));
+      let bar = document.getElementById('banner');
+      if (!bar) { bar = h('div', { id: 'banner' }); app.parentNode.insertBefore(bar, app); }
+      put(bar, readonly ? h('div', { class: 'announce', role: 'status' }, h('span', null, 'Mintcode is read-only for a moment while we fix something. You can still read everything!')) : null,
+        fresh.map((a) => h('div', { class: 'announce', role: 'status' }, h('span', null, a.text), h('button', { type: 'button', class: 'btn small', onclick: () => { seen.push(String(a.id)); try { localStorage.setItem('mint_ann_seen', seen.slice(-30).join(',')); } catch (e) {} showAnnouncements(); } }, 'Got it'))));
+    } catch (e) {}
+  }
+
   async function render() {
     const my = ++tick;
     window.scrollTo(0, 0);
@@ -1528,6 +1647,7 @@
       else if (a === 'register' && !b) authPage('register');
       else if (a === 'new' && !b) newRepo();
       else if (a === 'settings' && !b) await settings();
+      else if (a === 'admin' && !b) await adminPage();
       else if (a === 'docs' && !b) docs();
       else if (a === 'notifications' && !b) await notificationsPage();
       else if (!b && q().get('tab') === 'starred') await starredPage(a);
@@ -1600,6 +1720,7 @@
   });
 
   api('/me').then((r) => { me = r.user; }).catch(() => {}).then(() => {
+    showAnnouncements();
     drawNav();
     refreshUnread();
     setInterval(refreshUnread, 60000);

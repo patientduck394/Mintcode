@@ -45,3 +45,13 @@ Then open the address it prints (usually http://localhost:8787).
 - Line-by-line differences for every save, file history, a Go to file box, a "Made with" language bar, and Download ZIP
 - New `mint` commands: diff, show, undo, mark, marks, fork, create, license, issues, issue, whoami, logout
 - The new tables (marks, issues, issue_comments, collaborators, forks) are made by the Worker itself the first time it runs after a deploy
+
+## GitHub-style extras (version 3)
+
+- Pull requests: open from a line or a fork, files changed with line-by-line differences, reviews (approve or ask for changes), comments, reactions, and merging by fast-forward or a file-by-file three-way merge (conflicts are resolved by choosing a version for each file)
+- Issues with labels, assignees, filters and reactions; "fixes #3" in a save message or pull request closes issue 3; a label manager
+- Notifications (issues, comments, mentions, assignments, pull requests, follows) with a bell; Watch a repo
+- Follow people; profiles with bio, website, location, pinned repos, and a profile README
+- Repo topics and a topic filter in Explore; a repo website; default line; archive; template repos; turn issues off
+- Search the code of a repo, Blame (which save wrote each line), Insights (saves per week, contributors), line links like #L12, keyboard shortcuts
+- The Worker makes all new tables by itself the first time it runs after a deploy

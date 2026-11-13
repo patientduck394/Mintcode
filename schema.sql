@@ -78,3 +78,23 @@ CREATE TABLE IF NOT EXISTS collaborators (repo_id INTEGER NOT NULL, user_id INTE
 CREATE INDEX IF NOT EXISTS collaborators_user ON collaborators(user_id);
 CREATE TABLE IF NOT EXISTS forks (repo_id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS forks_parent ON forks(parent_id);
+
+-- ---- added in version 3 (labels, pull requests, reactions, notifications, following, profiles, topics, settings) ----
+CREATE TABLE IF NOT EXISTS labels (id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, color TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', UNIQUE (repo_id, name));
+CREATE TABLE IF NOT EXISTS issue_labels (issue_id INTEGER NOT NULL, label_id INTEGER NOT NULL, PRIMARY KEY (issue_id, label_id));
+CREATE TABLE IF NOT EXISTS issue_assignees (issue_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (issue_id, user_id));
+CREATE TABLE IF NOT EXISTS prs (id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL, number INTEGER NOT NULL, user_id INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', source_repo_id INTEGER NOT NULL, source_line TEXT NOT NULL, target_line TEXT NOT NULL, head_save TEXT NOT NULL, base_save TEXT, merged_save TEXT, merged_by INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE (repo_id, number));
+CREATE INDEX IF NOT EXISTS prs_repo ON prs(repo_id, state, number);
+CREATE TABLE IF NOT EXISTS pr_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, pr_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'comment', created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS pr_comments_pr ON pr_comments(pr_id, id);
+CREATE TABLE IF NOT EXISTS reactions (kind TEXT NOT NULL, target_id INTEGER NOT NULL, user_id INTEGER NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (kind, target_id, user_id, emoji));
+CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, kind TEXT NOT NULL, repo_id INTEGER, ref TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id);
+CREATE TABLE IF NOT EXISTS watchers (repo_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (repo_id, user_id));
+CREATE TABLE IF NOT EXISTS follows (follower INTEGER NOT NULL, followee INTEGER NOT NULL, PRIMARY KEY (follower, followee));
+CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee);
+CREATE TABLE IF NOT EXISTS profiles (user_id INTEGER PRIMARY KEY, bio TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS pins (user_id INTEGER NOT NULL, repo_id INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, repo_id));
+CREATE TABLE IF NOT EXISTS repo_topics (repo_id INTEGER NOT NULL, topic TEXT NOT NULL, PRIMARY KEY (repo_id, topic));
+CREATE INDEX IF NOT EXISTS repo_topics_topic ON repo_topics(topic);
+CREATE TABLE IF NOT EXISTS repo_settings (repo_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (repo_id, k));

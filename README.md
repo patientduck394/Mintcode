@@ -61,3 +61,5 @@ Then open the address it prints (usually http://localhost:8787).
 - PROFILE.kd: a public repo named exactly like you (for example `me/me`) shows its PROFILE.kd (or README.kd / README.md) on your profile, written in Keydown. A button on your own profile makes it for you
 - Pinned repos (up to 6, with language, stars and forks) and a year-long contribution grid (saves, issues, pull requests and reviews; private repos only count for you)
 - Profile pictures: Change picture on your profile or in Settings. They are cropped square in the browser, kept under 400 KB, and served from /api/avatar/NAME
+
+- Light and dark mode: a sun/moon button in the top bar flips between them (it is remembered in this browser), and Settings also has "Match my device". public/theme.js sets the theme before the page is drawn so nothing flashes.

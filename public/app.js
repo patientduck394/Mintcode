@@ -148,9 +148,30 @@
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
   // ---------- the top bar ----------
+
+  // ---------- light and dark: a button in the top bar (Settings also has "match my device") ----------
+  const THEME_KEY = 'mint_theme';
+  const themeStore = {
+    get: () => { try { return localStorage.getItem(THEME_KEY) || ''; } catch (e) { return ''; } },
+    set: (v) => { try { v ? localStorage.setItem(THEME_KEY, v) : localStorage.removeItem(THEME_KEY); } catch (e) {} },
+  };
+  const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  function setTheme(t) {
+    themeStore.set(t === 'auto' ? '' : t);
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    window.dispatchEvent(new Event('kd-recolor'));
+    document.querySelectorAll('.themebtn').forEach((b) => b.replaceWith(themeBtn()));
+  }
+  function themeBtn() {
+    const dark = isDark();
+    return h('button', { class: 'themebtn', type: 'button', title: dark ? 'Switch to light mode' : 'Switch to dark mode', 'aria-label': dark ? 'Switch to light mode' : 'Switch to dark mode', onclick: () => setTheme(isDark() ? 'light' : 'dark') }, icon(dark ? 'sun' : 'moon'));
+  }
+  try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!themeStore.get()) document.querySelectorAll('.themebtn').forEach((b) => b.replaceWith(themeBtn())); }); } catch (e) {}
+
   function drawNav() {
     const nav = document.getElementById('nav');
     nav.replaceChildren();
+    nav.append(themeBtn());
     if (me) {
       nav.append(
         h('a', { class: 'bell', href: '/notifications', 'data-link': true, title: 'Notifications (g then n)', 'aria-label': 'Notifications' }, icon('bell'), me.unread ? h('span', { class: 'bdg' }, me.unread > 99 ? '99+' : me.unread) : null),
@@ -544,6 +565,9 @@
       h('label', null, 'Pinned repos (shown at the top of your profile, up to 6)'), pinBox,
       h('p', { class: 'muted small' }, 'Tip: a public repo named exactly like you (' + me.username + '/' + me.username + ') shows its README on your profile!'),
       h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/me/profile', { method: 'PATCH', body: { bio: bio.value, website: web.value, location: loc.value } }); await api('/me/pins', { method: 'PUT', body: { repos: [...pinned] } }); toast('Saved!'); }) }, 'Save profile')),
+      h('h2', null, 'How Mintcode looks'),
+      h('label', { for: 'thm' }, 'Theme'),
+      h('select', { id: 'thm', onchange: (e) => setTheme(e.target.value) }, [['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (themeStore.get() || 'auto') === v }, l))),
       h('h2', null, 'Tokens for the mint tool'),
       h('p', { class: 'muted' }, 'A token lets the mint tool on your computer send saves as you. Treat it like a password!'),
       h('label', { for: 'tn' }, 'Name for the new token'), nameIn,

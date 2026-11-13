@@ -98,3 +98,6 @@ CREATE TABLE IF NOT EXISTS pins (user_id INTEGER NOT NULL, repo_id INTEGER NOT N
 CREATE TABLE IF NOT EXISTS repo_topics (repo_id INTEGER NOT NULL, topic TEXT NOT NULL, PRIMARY KEY (repo_id, topic));
 CREATE INDEX IF NOT EXISTS repo_topics_topic ON repo_topics(topic);
 CREATE TABLE IF NOT EXISTS repo_settings (repo_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (repo_id, k));
+
+-- ---- added in version 4 (profile pictures) ----
+CREATE TABLE IF NOT EXISTS avatars (user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL);

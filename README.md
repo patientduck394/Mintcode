@@ -55,3 +55,9 @@ Then open the address it prints (usually http://localhost:8787).
 - Repo topics and a topic filter in Explore; a repo website; default line; archive; template repos; turn issues off
 - Search the code of a repo, Blame (which save wrote each line), Insights (saves per week, contributors), line links like #L12, keyboard shortcuts
 - The Worker makes all new tables by itself the first time it runs after a deploy
+
+## Profiles
+
+- PROFILE.kd: a public repo named exactly like you (for example `me/me`) shows its PROFILE.kd (or README.kd / README.md) on your profile, written in Keydown. A button on your own profile makes it for you
+- Pinned repos (up to 6, with language, stars and forks) and a year-long contribution grid (saves, issues, pull requests and reviews; private repos only count for you)
+- Profile pictures: Change picture on your profile or in Settings. They are cropped square in the browser, kept under 400 KB, and served from /api/avatar/NAME

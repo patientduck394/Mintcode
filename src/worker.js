@@ -166,6 +166,25 @@ async function moveLine(D, repoId, line, oldHead, newHead) {
   await D.run('UPDATE repos SET updated=? WHERE id=?', Date.now(), repoId);
 }
 
+// ---------- profile pictures ----------
+function toB64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+function fromB64(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function sniffImage(b) {
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+
 // ---------- helpers for the GitHub-style extras ----------
 const REACTIONS = ['+1', '-1', 'laugh', 'heart', 'tada', 'eyes', 'rocket', 'confused'];
 const MENTION_RE = /(?<![A-Za-z0-9_@])@([A-Za-z0-9][A-Za-z0-9_-]{2,19})(?![A-Za-z0-9_-])/g;
@@ -295,7 +314,7 @@ function mergeTrees(tb, tt, ts, resolutions) {
 }
 
 // ---------- newer tables: made automatically the first time the Worker runs after a deploy (schema.sql lists them too) ----------
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const DDL = [
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)',
   'CREATE TABLE IF NOT EXISTS marks (repo_id INTEGER NOT NULL, name TEXT NOT NULL, save_id TEXT NOT NULL, message TEXT NOT NULL DEFAULT \'\', created INTEGER NOT NULL, PRIMARY KEY (repo_id, name))',
@@ -326,6 +345,8 @@ const DDL = [
   'CREATE TABLE IF NOT EXISTS repo_topics (repo_id INTEGER NOT NULL, topic TEXT NOT NULL, PRIMARY KEY (repo_id, topic))',
   'CREATE INDEX IF NOT EXISTS repo_topics_topic ON repo_topics(topic)',
   'CREATE TABLE IF NOT EXISTS repo_settings (repo_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (repo_id, k))',
+  // version 4: profile pictures (small, so each is one row)
+  'CREATE TABLE IF NOT EXISTS avatars (user_id INTEGER PRIMARY KEY, mime TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
 ];
 let schemaReady = null;
 function ensureSchema(env) {
@@ -443,7 +464,23 @@ async function route(req, env, url) {
       u.id
     );
     const pr = (await D.first('SELECT bio, website, location FROM profiles WHERE user_id=?', u.id)) || { bio: '', website: '', location: '' };
-    const pinned = await D.all(`SELECT r.name, r.description, r.updated, r.private, (SELECT COUNT(*) FROM stars s WHERE s.repo_id=r.id) AS stars FROM pins p JOIN repos r ON r.id=p.repo_id WHERE p.user_id=? ${mine ? '' : 'AND r.private=0'} ORDER BY p.position`, u.id);
+    const pinned = await D.all(`SELECT r.id, r.name, r.description, r.updated, r.private, (SELECT COUNT(*) FROM stars s WHERE s.repo_id=r.id) AS stars FROM pins p JOIN repos r ON r.id=p.repo_id WHERE p.user_id=? ${mine ? '' : 'AND r.private=0'} ORDER BY p.position`, u.id);
+    // the language a pinned repo is mostly written in, from the file endings of its newest save
+    for (const p of pinned) {
+      p.forks = (await D.first('SELECT COUNT(*) AS n FROM forks WHERE parent_id=?', p.id)).n;
+      p.language = null;
+      try {
+        const st = await repoSettingsOf(D, p.id);
+        const head = await lineHead(D, p.id, st.defaultLine);
+        if (head) {
+          const tree = JSON.parse((await D.first('SELECT tree FROM saves WHERE repo_id=? AND id=?', p.id, head)).tree);
+          const count = {};
+          Object.keys(tree).forEach((path) => { const l = LANGS[(path.split('.').pop() || '').toLowerCase()]; if (l) count[l] = (count[l] || 0) + 1; });
+          p.language = Object.entries(count).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+        }
+      } catch (e) {}
+      delete p.id;
+    }
     const cnt = async (sql) => (await D.first(sql, u.id)).n;
     return json({
       user: {
@@ -471,6 +508,59 @@ async function route(req, env, url) {
     if (had) await D.run('DELETE FROM follows WHERE follower=? AND followee=?', user.id, u.id);
     else { await D.run('INSERT INTO follows(follower,followee) VALUES(?,?)', user.id, u.id); await notify(D, [u.id], user.id, 'follow', null, '', ''); }
     return json({ following: !had });
+  }
+  // --- contributions: a year of what a person did, for the grid on their profile
+  if (seg[0] === 'users' && seg[1] && seg[2] === 'activity' && method === 'GET') {
+    const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[1]);
+    if (!u) bad('We could not find that person!', 404);
+    const self = user && user.id === u.id ? 1 : 0; // private repos only count for you
+    const since = Date.now() - 366 * 864e5;
+    const rows = await D.all(
+      `SELECT d, SUM(n) AS n, kind FROM (
+         SELECT date(s.time/1000,'unixepoch') AS d, COUNT(DISTINCT s.id) AS n, 'saves' AS kind FROM saves s JOIN repos r ON r.id=s.repo_id WHERE s.author=? AND s.time>=? AND (r.private=0 OR ?) GROUP BY d
+         UNION ALL SELECT date(i.created/1000,'unixepoch'), COUNT(*), 'issues' FROM issues i JOIN repos r ON r.id=i.repo_id WHERE i.user_id=? AND i.created>=? AND (r.private=0 OR ?) GROUP BY 1
+         UNION ALL SELECT date(p.created/1000,'unixepoch'), COUNT(*), 'prs' FROM prs p JOIN repos r ON r.id=p.repo_id WHERE p.user_id=? AND p.created>=? AND (r.private=0 OR ?) GROUP BY 1
+         UNION ALL SELECT date(c.created/1000,'unixepoch'), COUNT(*), 'reviews' FROM pr_comments c JOIN prs p ON p.id=c.pr_id JOIN repos r ON r.id=p.repo_id WHERE c.user_id=? AND c.kind!='comment' AND c.created>=? AND (r.private=0 OR ?) GROUP BY 1
+       ) GROUP BY d, kind`, u.username, since, self, u.id, since, self, u.id, since, self, u.id, since, self);
+    const days = {};
+    const kinds = { saves: 0, issues: 0, prs: 0, reviews: 0 };
+    rows.forEach((r) => { days[r.d] = (days[r.d] || 0) + r.n; kinds[r.kind] += r.n; });
+    // streaks, counting back from today
+    const iso = (t) => new Date(t).toISOString().slice(0, 10);
+    let longest = 0, run = 0, current = 0, counting = true;
+    for (let i = 365; i >= 0; i--) {
+      const n = days[iso(Date.now() - i * 864e5)] || 0;
+      run = n ? run + 1 : 0;
+      longest = Math.max(longest, run);
+    }
+    for (let i = 0; i <= 365; i++) {
+      const n = days[iso(Date.now() - i * 864e5)] || 0;
+      if (n) current++;
+      else if (i > 0) break; // today may still be empty
+    }
+    return json({ days, total: Object.values(kinds).reduce((a, b) => a + b, 0), kinds, longest, current, private: !!self });
+  }
+
+  // --- profile pictures
+  if (seg[0] === 'avatar' && seg[1] && method === 'GET') {
+    const row = await D.first('SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id=a.user_id WHERE u.username=?', seg[1]);
+    if (!row) return new Response(JSON.stringify({ error: 'No picture' }), { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' } });
+    return new Response(fromB64(row.data), { headers: { 'content-type': row.mime, 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+  }
+  if (seg[0] === 'me' && seg[1] === 'avatar' && method === 'POST') {
+    need();
+    await rate(D, 'avatar:' + user.id, 10, 3600);
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    const mime = sniffImage(bytes);
+    if (!mime) bad('Use a PNG, JPEG or WebP picture!');
+    if (bytes.length > 400 * 1024) bad('That picture is too big. It needs to be under 400 KB!', 413);
+    await D.run('INSERT INTO avatars(user_id,mime,data,updated) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, updated=excluded.updated', user.id, mime, toB64(bytes), Date.now());
+    return json({ ok: true });
+  }
+  if (seg[0] === 'me' && seg[1] === 'avatar' && method === 'DELETE') {
+    need();
+    await D.run('DELETE FROM avatars WHERE user_id=?', user.id);
+    return json({ ok: true });
   }
   if (seg[0] === 'me' && seg[1] === 'profile' && method === 'PATCH') {
     need();

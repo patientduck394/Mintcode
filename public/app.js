@@ -105,6 +105,45 @@
     return s;
   };
   const initial = (n) => (n || '?')[0].toUpperCase();
+  const avatarBust = {}; // a name -> a number that changes when their picture changes
+  function avatar(name, cls) {
+    const el = h('span', { class: 'avatar' + (cls ? ' ' + cls : '') }, initial(name));
+    const img = h('img', { class: 'avimg', src: '/api/avatar/' + enc(name) + (avatarBust[name] ? '?v=' + avatarBust[name] : ''), alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => img.remove());
+    el.append(img);
+    return el;
+  }
+  const readDataUrl = (file) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(''); r.readAsDataURL(file); });
+  // a small, square copy of the chosen picture
+  async function avatarBlob(file) {
+    const url = await readDataUrl(file);
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const side = Math.min(img.width, img.height);
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+    const toBlob = (type, q2) => new Promise((ok) => c.toBlob(ok, type, q2));
+    let b = await toBlob('image/webp', 0.85);
+    if (!b || b.type !== 'image/webp') b = await toBlob('image/jpeg', 0.85);
+    return b;
+  }
+  function pickPicture(after) {
+    const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: safe(async () => {
+      const f = inp.files[0];
+      inp.remove();
+      if (!f) return;
+      const blob = await avatarBlob(f);
+      const res = await fetch('/api/me/avatar', { method: 'POST', body: blob, headers: { 'content-type': 'application/octet-stream' }, credentials: 'same-origin' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'That did not work!');
+      avatarBust[me.username] = Date.now();
+      toast('Profile picture saved!');
+      drawNav();
+      if (after) after();
+    }) });
+    document.body.append(inp);
+    inp.click();
+  }
   const setTitle = (t) => (document.title = t ? t + ' · Mintcode' : 'Mintcode');
   const when = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
@@ -117,7 +156,7 @@
         h('a', { class: 'bell', href: '/notifications', 'data-link': true, title: 'Notifications (g then n)', 'aria-label': 'Notifications' }, icon('bell'), me.unread ? h('span', { class: 'bdg' }, me.unread > 99 ? '99+' : me.unread) : null),
         h('a', { class: 'hbtn', href: '/new', 'data-link': true, title: 'Make a new repo' }, '+ New'),
         h('a', { href: '/settings', 'data-link': true }, 'Settings'),
-        h('a', { href: '/' + me.username, 'data-link': true, title: 'Your profile' }, h('span', { class: 'avatar' }, initial(me.username)))
+        h('a', { href: '/' + me.username, 'data-link': true, title: 'Your profile' }, avatar(me.username))
       );
     } else nav.append(h('a', { href: '/login', 'data-link': true }, 'Sign in'), h('a', { class: 'hbtn', href: '/register', 'data-link': true }, 'Sign up'));
   }
@@ -167,7 +206,7 @@
     const href = (n) => (n.kind === 'follow' ? '/' + n.actor : n.owner ? '/' + n.owner + '/' + n.repo + (n.ref.startsWith('pr:') ? '/pulls/' : '/issues/') + n.ref.split(':')[1] : '/');
     show(h('div', { class: 'formpage wide' }, h('h1', null, 'Notifications'),
       h('div', { class: 'box' }, r.items.length ? r.items.map((n) => h('a', { class: 'row note' + (n.read ? '' : ' unread'), href: href(n), 'data-link': true },
-        h('span', { class: 'avatar' }, initial(n.actor)), h('div', { class: 'markinfo' }, h('div', null, h('b', null, n.actor), ' ' + (NOTE_TEXT[n.kind] || 'did something') + (n.title ? ' ' : ''), n.title ? h('b', null, n.title) : null), h('div', { class: 'muted small' }, (n.owner ? n.owner + '/' + n.repo + ' ' + (n.ref ? '#' + n.ref.split(':')[1] + ' ' : '') : '') + '· ' + ago(n.created))))) : h('div', { class: 'empty' }, 'All caught up! New issues, pull requests, mentions and followers show up here.'))));
+        avatar(n.actor), h('div', { class: 'markinfo' }, h('div', null, h('b', null, n.actor), ' ' + (NOTE_TEXT[n.kind] || 'did something') + (n.title ? ' ' : ''), n.title ? h('b', null, n.title) : null), h('div', { class: 'muted small' }, (n.owner ? n.owner + '/' + n.repo + ' ' + (n.ref ? '#' + n.ref.split(':')[1] + ' ' : '') : '') + '· ' + ago(n.created))))) : h('div', { class: 'empty' }, 'All caught up! New issues, pull requests, mentions and followers show up here.'))));
     if (me.unread) { await api('/notifications/read', { method: 'POST' }).catch(() => {}); me.unread = 0; drawNav(); }
   }
   // ---------- licenses: the templates come from /licenses.json, loaded only when needed ----------
@@ -498,6 +537,9 @@
       h('h1', null, 'Settings'),
       h('p', { class: 'intro' }, 'Signed in as ', h('b', null, me.username), '. ', h('button', { class: 'btn small', onclick: async () => { await api('/logout', { method: 'POST' }); me = null; drawNav(); go('/'); } }, 'Sign out')),
       h('h2', null, 'Your profile'),
+      h('div', { class: 'avrow' }, avatar(me.username, 'big'), h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => pickPicture(() => settings()) }, 'Change picture'), ' ',
+        h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/me/avatar', { method: 'DELETE' }); avatarBust[me.username] = Date.now(); toast('Picture removed!'); drawNav(); settings(); }) }, 'Remove'),
+        h('div', { class: 'muted small' }, 'It is cropped to a square. Without one, you get a colored circle with your first letter!'))),
       h('label', { for: 'pbio' }, 'Bio'), bio, h('label', { for: 'pweb' }, 'Website'), web, h('label', { for: 'ploc' }, 'Location'), loc,
       h('label', null, 'Pinned repos (shown at the top of your profile, up to 6)'), pinBox,
       h('p', { class: 'muted small' }, 'Tip: a public repo named exactly like you (' + me.username + '/' + me.username + ') shows its README on your profile!'),
@@ -513,15 +555,72 @@
       shown, err, h('div', { class: 'pad' }), list));
   }
 
-  // ---------- profiles, following ----------
+  // ---------- profiles: PROFILE.kd, pinned repos, and a year of contributions ----------
+  const LANG_DOT = { JavaScript: '#f1e05a', TypeScript: '#3178c6', Python: '#3572a5', Rust: '#dea584', Go: '#00add8', Java: '#b07219', C: '#999999', 'C++': '#f34b7d', 'C#': '#178600', Ruby: '#701516', PHP: '#4f5d95', Swift: '#f05138', HTML: '#e34c26', CSS: '#563d7c', Svelte: '#ff3e00', Shell: '#89e051', Julia: '#a270ba', Keydown: '#2fc596', Lua: '#000080', Kotlin: '#a97bff', Dart: '#00b4ab', Elm: '#60b5cc', Zig: '#ec915c' };
+  const pinCard = (x, owner) => {
+    const dot = h('i', { class: 'ldot' });
+    if (x.language) dot.style.background = LANG_DOT[x.language] || '#8b949e';
+    return h('div', { class: 'pincard' },
+      h('div', { class: 'nm' }, icon(x.private ? 'lock' : 'repo'), h('a', { href: '/' + owner + '/' + x.name, 'data-link': true }, x.name), h('span', { class: 'badge' }, x.private ? 'Private' : 'Public')),
+      h('div', { class: 'ds' }, x.description || 'No description yet'),
+      h('div', { class: 'meta' }, x.language ? h('span', null, dot, x.language) : null, h('span', null, icon('star'), x.stars || 0), x.forks ? h('span', null, icon('fork'), x.forks) : null));
+  };
+  async function pinsDialog(repos, pinned, onSave) {
+    const chosen = new Set(pinned);
+    const list = h('div', { class: 'liclist pinlist' }, repos.length ? repos.map((r) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: chosen.has(r.name), onchange: (e) => { if (e.target.checked) { if (chosen.size >= 6) { e.target.checked = false; return toast('You can pin up to 6 repos!'); } chosen.add(r.name); } else chosen.delete(r.name); } }), ' ' + r.name)) : h('p', { class: 'muted' }, 'Make a public repo first, then pin it here!'));
+    const box2 = h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Choose your pinned repos', onclick: (e) => { if (e.target === box2) box2.remove(); } },
+      h('div', { class: 'sheet small' }, h('div', { class: 'row' }, h('h2', null, 'Pinned repos'), h('button', { class: 'btn small', type: 'button', onclick: () => box2.remove() }, 'Close')), h('p', { class: 'muted' }, 'Pick up to 6 public repos to show at the top of your profile.'), list,
+        h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { await api('/me/pins', { method: 'PUT', body: { repos: [...chosen] } }); box2.remove(); toast('Saved!'); onSave(); }) }, 'Save pins'))));
+    document.body.append(box2);
+  }
+  // the grid: a square for every day of the last year, darker for busier days
+  function contributionGrid(act) {
+    const DAY = 864e5;
+    const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+    const start = new Date(today.getTime() - 364 * DAY);
+    start.setTime(start.getTime() - start.getUTCDay() * DAY); // back to the Sunday
+    const weeks = Math.ceil((today.getTime() - start.getTime()) / DAY / 7) + 1;
+    const max = Math.max(1, ...Object.values(act.days));
+    const level = (n) => (!n ? 0 : n <= Math.ceil(max / 4) ? 1 : n <= Math.ceil(max / 2) ? 2 : n <= Math.ceil((max * 3) / 4) ? 3 : 4);
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const grid = h('div', { class: 'cgrid', role: 'img', 'aria-label': act.total + ' contributions in the last year' });
+    const months = h('div', { class: 'cmonths' });
+    let lastMonth = -1;
+    for (let w = 0; w < weeks; w++) {
+      const first = new Date(start.getTime() + w * 7 * DAY);
+      const m = first.getUTCMonth();
+      const label = h('span', null, m !== lastMonth && w < weeks - 1 ? MONTHS[m] : '');
+      months.append(label);
+      lastMonth = m;
+      for (let d = 0; d < 7; d++) {
+        const day = new Date(first.getTime() + d * DAY);
+        if (day > today) { grid.append(h('span', { class: 'cell none' })); continue; }
+        const key = day.toISOString().slice(0, 10);
+        const n = act.days[key] || 0;
+        grid.append(h('span', { class: 'cell l' + level(n), title: (n ? n + (n === 1 ? ' contribution' : ' contributions') : 'No contributions') + ' on ' + day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) }));
+      }
+    }
+    months.style.setProperty('--weeks', weeks);
+    grid.style.setProperty('--weeks', weeks);
+    return h('div', { class: 'cwrap' }, h('div', { class: 'cscroll' }, months, h('div', { class: 'cbody' }, h('div', { class: 'cdays' }, h('span', null), h('span', null, 'Mon'), h('span', null), h('span', null, 'Wed'), h('span', null), h('span', null, 'Fri'), h('span', null)), grid)),
+      h('div', { class: 'clegend' }, h('span', { class: 'muted small' }, 'Less'), [0, 1, 2, 3, 4].map((l) => h('span', { class: 'cell l' + l })), h('span', { class: 'muted small' }, 'More')));
+  }
+  async function makeProfilePage() {
+    try { await api('/repos', { method: 'POST', body: { name: me.username, description: 'My profile page' } }); } catch (e) { if (e.status !== 409) throw e; }
+    const base = '/r/' + enc(me.username) + '/' + enc(me.username);
+    await api(base + '/edit', { method: 'POST', body: { path: 'PROFILE.kd', content: "# Hi, I'm " + me.username + "!\n\nTell people about yourself here. This page is written in Keydown, so **bold**, *italics*, #G#chips# and > quotes all work!\n\n## What I'm making\n\n- Something fun\n- Something useful\n", message: 'Add my profile page' } });
+    toast('Profile page made! Now make it yours.');
+    go('/' + me.username + '/' + me.username + '/edit?path=PROFILE.kd');
+  }
+
   async function profile(name, tab) {
-    const r = await api('/users/' + enc(name));
+    const [r, act] = await Promise.all([api('/users/' + enc(name)), api('/users/' + enc(name) + '/activity').catch(() => null)]);
     const u = r.user;
     setTitle(u.username);
     const mineP = me && me.username.toLowerCase() === u.username.toLowerCase();
     if (tab === 'followers' || tab === 'following') {
       const list = await api('/users/' + enc(u.username) + '/' + tab);
-      return show(h('div', { class: 'wrap' }, h('h2', null, link('/' + u.username, u.username), ' ', h('span', { class: 'muted' }, tab === 'followers' ? 'Followers' : 'Following')), list.users.length ? h('div', { class: 'box' }, list.users.map((x) => h('div', { class: 'row' }, h('span', { class: 'avatar' }, initial(x.username)), h('div', { class: 'markinfo' }, h('b', null, link('/' + x.username, x.username)), x.bio ? h('div', { class: 'muted small' }, x.bio) : null)))) : h('div', { class: 'empty' }, 'Nobody here yet!')));
+      return show(h('div', { class: 'wrap' }, h('h2', null, link('/' + u.username, u.username), ' ', h('span', { class: 'muted' }, tab === 'followers' ? 'Followers' : 'Following')), list.users.length ? h('div', { class: 'box' }, list.users.map((x) => h('div', { class: 'row' }, avatar(x.username), h('div', { class: 'markinfo' }, h('b', null, link('/' + x.username, x.username)), x.bio ? h('div', { class: 'muted small' }, x.bio) : null)))) : h('div', { class: 'empty' }, 'Nobody here yet!')));
     }
     const fbtn = h('button', { class: 'btn' });
     const paintF = () => { fbtn.textContent = u.isFollowing ? 'Following' : 'Follow'; fbtn.className = 'btn' + (u.isFollowing ? '' : ' primary'); };
@@ -529,30 +628,44 @@
     paintF();
     const counts = () => h('p', { class: 'small' }, link('/' + u.username + '?tab=followers', h('b', null, u.followers), ' followers'), ' · ', link('/' + u.username + '?tab=following', h('b', null, u.following), ' following'));
     let countsEl = counts();
-    const readmeBox = h('div', { class: 'box readme', hidden: true }, h('div', { class: 'hd' }, icon('repo'), h('b', null, u.username + ' / README')));
-    const readmeBody = h('div');
-    readmeBox.append(readmeBody);
+    // PROFILE.kd (or README.kd / README.md) from the repo named like the person
+    const pageBox = h('div', { class: 'box readme', hidden: true }, h('div', { class: 'hd' }, icon('repo'), h('b', null, 'PROFILE.kd'), h('span', { class: 'grow' }), mineP ? h('a', { class: 'btn small', href: '/' + u.username + '/' + u.username + '/edit?path=PROFILE.kd', 'data-link': true }, 'Edit') : null));
+    const pageBody = h('div');
+    pageBox.append(pageBody);
+    const makeCard = mineP && !u.hasProfileRepo ? h('div', { class: 'box pad16 profilehint' }, h('b', null, 'Make your own profile page!'), h('p', { class: 'muted' }, 'A file called PROFILE.kd in a public repo named ', h('code', null, u.username + '/' + u.username), ' shows up right here, written in Keydown.'), h('button', { class: 'btn primary', type: 'button', onclick: safe(makeProfilePage) }, 'Make my profile page')) : null;
     if (u.hasProfileRepo) {
       (async () => {
         const info = await api('/r/' + enc(u.username) + '/' + enc(u.username));
         const head = info.lines.find((l) => l.name === (info.settings.defaultLine || 'main')) || info.lines[0];
         if (!head) return;
         const { save } = await api('/r/' + enc(u.username) + '/' + enc(u.username) + '/saves/' + head.head);
-        const file = Object.keys(save.tree).find((k) => /^readme\.kd$/i.test(k)) || Object.keys(save.tree).find((k) => /^readme(\.md|\.txt)?$/i.test(k));
-        if (!file) return;
+        const keys = Object.keys(save.tree);
+        const file = keys.find((k) => /^profile\.kd$/i.test(k)) || keys.find((k) => /^readme\.kd$/i.test(k)) || keys.find((k) => /^readme(\.md|\.txt)?$/i.test(k));
+        if (!file) {
+          if (mineP) pageBody.append(h('div', { class: 'pad16' }, h('p', { class: 'muted' }, 'Add a file called PROFILE.kd to ' + u.username + '/' + u.username + ' and it shows here.'), h('a', { class: 'btn primary small', href: '/' + u.username + '/' + u.username + '/edit?path=PROFILE.kd', 'data-link': true }, 'Write PROFILE.kd')));
+          pageBox.hidden = !mineP;
+          return;
+        }
         const b = await api('/r/' + enc(u.username) + '/' + enc(u.username) + '/blob/' + save.tree[file]);
         if (b.enc !== 'utf8') return;
-        if (/\.kd$/i.test(file)) readmeBody.append(await window.KdLite.render(b.content)); else readmeBody.append(h('pre', null, b.content));
-        readmeBox.hidden = false;
+        pageBox.querySelector('b').textContent = file;
+        if (/\.kd$/i.test(file)) pageBody.append(await window.KdLite.render(b.content)); else pageBody.append(h('pre', null, b.content));
+        pageBox.hidden = false;
       })().catch(() => {});
     }
+    const pins = h('div');
+    const drawPins = () => put(pins, r.pinned.length ? [h('div', { class: 'pinhead' }, h('h2', null, 'Pinned'), h('span', { class: 'grow' }), mineP ? h('button', { class: 'btn small', type: 'button', onclick: safe(() => pinsDialog(r.repos.filter((x) => !x.private), r.pinned.map((p) => p.name), () => render())) }, 'Customize your pins') : null), h('div', { class: 'pins' }, r.pinned.map((x) => pinCard(x, u.username))), h('div', { class: 'pad' })]
+      : mineP && r.repos.some((x) => !x.private) ? h('p', { class: 'muted small' }, 'Show off your best work: ', h('button', { class: 'linkbtn', type: 'button', onclick: safe(() => pinsDialog(r.repos.filter((x) => !x.private), [], () => render())) }, 'pin some repos'), '.') : null);
+    drawPins();
+    const grid = act ? h('div', { class: 'box cbox' }, h('div', { class: 'hd' }, h('b', null, act.total + (act.total === 1 ? ' contribution' : ' contributions') + ' in the last year'), h('span', { class: 'grow' }), h('span', { class: 'muted small' }, 'Current streak ' + act.current + ' · longest ' + act.longest + (act.private ? ' · includes your private repos' : ''))),
+      h('div', { class: 'pad16' }, contributionGrid(act), h('p', { class: 'muted small' }, 'Saves, issues, pull requests and reviews. ' + (act.kinds.saves) + ' saves · ' + act.kinds.issues + ' issues · ' + act.kinds.prs + ' pull requests · ' + act.kinds.reviews + ' reviews'))) : null;
     show(h('div', { class: 'wrap' }, h('div', { class: 'prof' },
-      h('aside', null, h('div', { class: 'avatar big' }, initial(u.username)), h('div', { class: 'nm' }, u.username), u.bio ? h('p', null, u.bio) : null,
+      h('aside', null, h('div', { class: 'avwrap' }, avatar(u.username, 'big'), mineP ? h('button', { class: 'btn small avedit', type: 'button', onclick: () => pickPicture(() => render()) }, 'Change picture') : null),
+        h('div', { class: 'nm' }, u.username), u.bio ? h('p', null, u.bio) : null,
         mineP ? h('p', null, h('a', { class: 'btn small', href: '/settings', 'data-link': true }, 'Edit profile')) : h('p', null, fbtn), countsEl,
         u.location ? h('p', { class: 'small' }, '📍 ' + u.location) : null, u.website ? h('p', { class: 'small' }, h('a', { href: u.website, target: '_blank', rel: 'noopener noreferrer nofollow ugc' }, u.website.replace(/^https?:\/\//, ''))) : null,
         h('p', { class: 'muted small' }, 'Joined ' + when(u.created)), h('p', null, link('/' + u.username + '?tab=starred', icon('star'), ' Starred repos'))),
-      h('section', null, readmeBox,
-        r.pinned.length ? [h('h2', null, 'Pinned'), h('div', { class: 'pins' }, r.pinned.map((x) => repoItem(x, u.username))), h('div', { class: 'pad' })] : null,
+      h('section', null, makeCard, pageBox, pins, grid, h('div', { class: 'pad' }),
         h('h2', null, 'Repos ', h('span', { class: 'badge' }, r.repos.length)), r.repos.length ? h('div', { class: 'rlist' }, r.repos.map((x) => repoItem(x, u.username))) : h('div', { class: 'empty' }, 'No public repos yet!')))));
   }
 
@@ -726,7 +839,7 @@
         crumbs,
         box(
           h('div', { class: 'hd' }, h('div', { class: 'latest', style: null },
-            h('span', { class: 'avatar', style: null }, initial(save.author)), h('b', null, link('/' + save.author, save.author)),
+            avatar(save.author), h('b', null, link('/' + save.author, save.author)),
             h('span', { class: 'msg' }, save.message),
             h('span', { class: 'rt' }, h('a', { class: 'sha', href: base + '/save/' + save.id + qs({ line: lineName }), 'data-link': true }, save.id.slice(0, 8)), h('span', { class: 'muted small' }, ago(save.time))))),
           tableHolder),
@@ -936,7 +1049,7 @@
     Object.keys(before).sort().forEach((k) => { if (!(k in s.tree)) rows.push(['removed', k]); });
     setTitle(s.message);
     repoPage(ctx, 'saves',
-      box(h('div', { class: 'hd' }, h('h2', { style: null }, s.message)), h('div', { class: 'row' }, h('span', { class: 'avatar' }, initial(s.author)), h('b', null, link('/' + s.author, s.author)), h('span', { class: 'muted' }, 'saved ' + ago(s.time)), h('span', { class: 'grow' }),
+      box(h('div', { class: 'hd' }, h('h2', { style: null }, s.message)), h('div', { class: 'row' }, avatar(s.author), h('b', null, link('/' + s.author, s.author)), h('span', { class: 'muted' }, 'saved ' + ago(s.time)), h('span', { class: 'grow' }),
         s.parent ? h('span', { class: 'muted small' }, 'after ', link(base + '/save/' + s.parent + qs({ line: lineName }), s.parent.slice(0, 8))) : h('span', { class: 'muted small' }, 'the very first save'),
         h('code', { class: 'sha' }, s.id.slice(0, 12)), h('a', { class: 'btn small', href: base + qs({ line: lineName, at: s.id }), 'data-link': true }, icon('code'), 'Browse files'))),
       h('div', { class: 'pad' }),
@@ -1006,7 +1119,7 @@
         h('a', { class: 'btn small', href: base + '/labels', 'data-link': true }, icon('tag'), 'Labels'), h('a', { class: 'btn primary small', href: base + '/issues/new', 'data-link': true }, icon('plus'), 'New issue')),
       filters.label || filters.assignee || filters.q ? h('p', { class: 'muted small' }, 'Filtering. ', link(base + '/issues', 'Clear filters')) : null,
       r.issues.length ? box(r.issues.map((i) => h('div', { class: 'row' }, icon('issue', i.state === 'open' ? 'open' : 'closed'), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/issues/' + i.number, 'data-link': true }, i.title), i.labels.map(labelChip), h('div', { class: 'muted small' }, '#' + i.number + ' opened ' + ago(i.created) + ' by ' + i.author)),
-        h('span', { class: 'grow' }), i.assignees.map((a) => h('span', { class: 'avatar small', title: 'Assigned to ' + a }, initial(a))), i.comments ? h('span', { class: 'meta' }, icon('comment'), i.comments) : null)))
+        h('span', { class: 'grow' }), i.assignees.map((a) => Object.assign(avatar(a, 'small'), { title: 'Assigned to ' + a })), i.comments ? h('span', { class: 'meta' }, icon('comment'), i.comments) : null)))
         : box(h('div', { class: 'empty' }, h('h2', null, state === 'open' ? 'No open issues' : 'No closed issues'), h('p', null, 'Found a bug or have an idea? Tell the owner!'))));
   }
 
@@ -1033,7 +1146,7 @@
     setTitle(i.title + ' · ' + owner + '/' + name);
     const err = errBox();
     const text = h('textarea', { id: 'ic', maxlength: 3000, 'aria-label': 'Write a comment', placeholder: 'Write a comment...' });
-    const card = (who, when2, content, rx) => h('div', { class: 'box icard' }, h('div', { class: 'hd' }, h('span', { class: 'avatar' }, initial(who)), h('b', null, link('/' + who, who)), h('span', { class: 'muted small' }, when2)), h('div', { class: 'ibody' }, content), rx ? h('div', { class: 'pad16nb' }, rx) : null);
+    const card = (who, when2, content, rx) => h('div', { class: 'box icard' }, h('div', { class: 'hd' }, avatar(who), h('b', null, link('/' + who, who)), h('span', { class: 'muted small' }, when2)), h('div', { class: 'ibody' }, content), rx ? h('div', { class: 'pad16nb' }, rx) : null);
     // labels and assignees (for people who can triage)
     const side = h('aside', { class: 'about' });
     const drawSide = async () => {
@@ -1041,7 +1154,7 @@
       put(side,
         h('div', { class: 'sec' }, h('h3', null, 'Labels'), i.labels.length ? h('div', null, i.labels.map(labelChip)) : h('p', { class: 'muted small' }, 'None yet'),
           r.canTriage && lb ? h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Edit labels'), h('div', { class: 'pop' }, lb.labels.map((l) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: i.labels.some((x) => x.name === l.name), onchange: safe(async () => { const now = i.labels.some((x) => x.name === l.name) ? i.labels.filter((x) => x.name !== l.name) : [...i.labels, l]; await api(apiBase + '/issues/' + i.number, { method: 'PATCH', body: { labels: now.map((x) => x.name) } }); i.labels = now; drawSide(); }) }), ' ', labelChip(l))))) : null),
-        h('div', { class: 'sec' }, h('h3', null, 'Assignees'), i.assignees.length ? h('ul', { class: 'plain' }, i.assignees.map((a) => h('li', null, h('span', { class: 'avatar small' }, initial(a)), ' ', link('/' + a, a)))) : h('p', { class: 'muted small' }, 'Nobody yet'),
+        h('div', { class: 'sec' }, h('h3', null, 'Assignees'), i.assignees.length ? h('ul', { class: 'plain' }, i.assignees.map((a) => h('li', null, avatar(a, 'small'), ' ', link('/' + a, a)))) : h('p', { class: 'muted small' }, 'Nobody yet'),
           r.canTriage && co ? h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Assign'), h('div', { class: 'pop' }, [owner, ...co.users.map((u) => u.username)].map((u) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: i.assignees.includes(u), onchange: safe(async () => { const now = i.assignees.includes(u) ? i.assignees.filter((x) => x !== u) : [...i.assignees, u]; await api(apiBase + '/issues/' + i.number, { method: 'PATCH', body: { assignees: now } }); i.assignees = now; drawSide(); }) }), ' ' + u)))) : null));
     };
     drawSide().catch(() => {});
@@ -1152,7 +1265,7 @@
     setTitle(pr.title + ' · ' + owner + '/' + name);
     const err = errBox();
     const text = h('textarea', { id: 'pc', maxlength: 3000, 'aria-label': 'Write a comment', placeholder: 'Leave a comment...' });
-    const card = (who, when2, content, rx, extra) => h('div', { class: 'box icard' }, h('div', { class: 'hd' }, h('span', { class: 'avatar' }, initial(who)), h('b', null, link('/' + who, who)), extra || null, h('span', { class: 'muted small' }, when2)), h('div', { class: 'ibody' }, content), rx ? h('div', { class: 'pad16nb' }, rx) : null);
+    const card = (who, when2, content, rx, extra) => h('div', { class: 'box icard' }, h('div', { class: 'hd' }, avatar(who), h('b', null, link('/' + who, who)), extra || null, h('span', { class: 'muted small' }, when2)), h('div', { class: 'ibody' }, content), rx ? h('div', { class: 'pad16nb' }, rx) : null);
     const stateBadge = h('span', { class: 'badge istate ' + (pr.state === 'merged' ? 'merged' : pr.state) }, pr.state === 'open' ? 'Open' : pr.state === 'merged' ? 'Merged' : 'Closed');
     const tabs = h('div', { class: 'tabs2' }, h('a', { href: base + '/pulls/' + pr.number, 'data-link': true, class: tab === 'chat' ? 'on' : '' }, icon('comment'), 'Conversation'), h('a', { href: base + '/pulls/' + pr.number + '?tab=files', 'data-link': true, class: tab === 'files' ? 'on' : '' }, icon('code'), 'Files changed ', h('span', { class: 'badge' }, r.files.length)));
     const head = h('div', null,
@@ -1249,7 +1362,7 @@
       h('div', { class: 'box stat' }, h('b', null, r.issues.closed + '/' + (r.issues.open + r.issues.closed)), h('span', { class: 'muted' }, 'issues closed'))),
       box(h('div', { class: 'hd' }, h('b', null, 'Saves in the last 12 weeks')), h('div', { class: 'pad16' }, bars)),
       h('div', { class: 'pad' }),
-      box(h('div', { class: 'hd' }, h('b', null, 'Contributors')), r.contributors.map((c) => { const bar = h('div', { class: 'cbar' }, h('i')); bar.querySelector('i').style.width = (c.saves * 100) / top + '%'; return h('div', { class: 'row' }, h('span', { class: 'avatar' }, initial(c.author)), h('div', { class: 'markinfo' }, h('b', null, link('/' + c.author, c.author)), h('div', { class: 'muted small' }, c.saves + (c.saves === 1 ? ' save' : ' saves') + ' · since ' + when(c.first))), bar); })));
+      box(h('div', { class: 'hd' }, h('b', null, 'Contributors')), r.contributors.map((c) => { const bar = h('div', { class: 'cbar' }, h('i')); bar.querySelector('i').style.width = (c.saves * 100) / top + '%'; return h('div', { class: 'row' }, avatar(c.author), h('div', { class: 'markinfo' }, h('b', null, link('/' + c.author, c.author)), h('div', { class: 'muted small' }, c.saves + (c.saves === 1 ? ' save' : ' saves') + ' · since ' + when(c.first))), bar); })));
   }
 
 

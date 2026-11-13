@@ -356,3 +356,46 @@ mark { background: #fff1a3; color: #1a1a1a; border-radius: 2px; padding: 0 1px; 
 table.keys td { padding: 4px 10px; }
 kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--subtle); }
 .toolbar input[type="search"] { min-width: 180px; }
+
+/* ---- profile pictures, pinned repos, the contribution grid ---- */
+.avatar { position: relative; overflow: hidden; }
+.avatar .avimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--subtle); }
+.avwrap { position: relative; max-width: 260px; }
+.avedit { position: absolute; left: 8px; bottom: 8px; background: var(--bg); }
+.avrow { display: flex; gap: 14px; align-items: center; margin: 8px 0; }
+.avrow .avatar.big { width: 72px; height: 72px; font-size: 32px; aspect-ratio: auto; }
+.pincard { border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.pincard .nm { display: flex; gap: 8px; align-items: center; font-weight: 600; flex-wrap: wrap; }
+.pincard .ds { color: var(--muted); font-size: 12px; flex: 1; min-height: 2.6em; }
+.pincard .meta span { display: inline-flex; gap: 4px; align-items: center; }
+.ldot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); }
+.profilehint { margin-bottom: 16px; }
+.cwrap { overflow: hidden; }
+.cscroll { overflow-x: auto; padding-bottom: 6px; }
+.cmonths { display: grid; grid-template-columns: repeat(var(--weeks), 13px); gap: 3px; margin-left: 32px; font-size: 11px; color: var(--muted); height: 16px; }
+.cmonths span { white-space: nowrap; overflow: visible; }
+.cbody { display: flex; gap: 6px; }
+.cdays { display: grid; grid-template-rows: repeat(7, 13px); gap: 3px; width: 26px; font-size: 10px; color: var(--muted); line-height: 13px; }
+.cgrid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); grid-auto-columns: 13px; gap: 3px; }
+.cell { display: inline-block; width: 13px; height: 13px; border-radius: 3px; background: #ebedf0; outline: 1px solid rgba(27, 31, 36, .06); outline-offset: -1px; }
+.cell.none { background: transparent; outline: 0; }
+.cell.l1 { background: #b7f0da; }
+.cell.l2 { background: #6fdcb4; }
+.cell.l3 { background: #2fc596; }
+.cell.l4 { background: #0b7a58; }
+@media (prefers-color-scheme: dark) {
+  .cell { background: #1b2a26; outline-color: rgba(255, 255, 255, .05); }
+  .cell.none { background: transparent; }
+  .cell.l1 { background: #0e4a39; }
+  .cell.l2 { background: #137a5c; }
+  .cell.l3 { background: #25b585; }
+  .cell.l4 { background: #5cf0c0; }
+}
+.clegend { display: flex; gap: 4px; align-items: center; justify-content: flex-end; margin-top: 8px; }
+.sheet.small { max-width: 420px; }
+.pinlist { max-height: 46vh; }
+
+.avatar.big { height: auto; border-radius: 50%; }
+.pinhead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.pinhead h2 { margin: 0; }
+.pinhead .grow { flex: 1; }

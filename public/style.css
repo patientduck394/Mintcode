@@ -434,3 +434,24 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--bor
 .themebtn { background: none; border: 0; color: var(--head-ink); cursor: pointer; width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 6px; padding: 0; }
 .themebtn:hover { background: rgba(255, 255, 255, .14); }
 .themebtn .ic { width: 18px; height: 18px; }
+
+/* ===== form controls: every dropdown, tick box, file picker and date box matches the theme ===== */
+select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px; line-height: 1.4;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+select:hover { border-color: var(--mint); }
+select option { background: var(--bg); color: var(--ink); }
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--btn); }
+input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; cursor: pointer; }
+input[type="date"], input[type="datetime-local"], input[type="time"], input[type="month"] { min-height: 32px; }
+input[type="file"] { padding: 3px; max-width: 100%; }
+input[type="file"]::file-selector-button, input[type="color"]::-webkit-color-swatch-wrapper { font: inherit; }
+input[type="file"]::file-selector-button { font-weight: 600; cursor: pointer; border: 1px solid rgba(31, 35, 40, .15); background: var(--subtle); color: var(--ink); border-radius: 6px; padding: 3px 12px; margin-right: 10px; }
+input[type="file"]::file-selector-button:hover { background: var(--border-soft); }
+input[type="color"] { padding: 2px; width: 44px; height: 32px; cursor: pointer; }
+button:not([class]), .linkbtn { font: inherit; cursor: pointer; }
+button:not([class]) { font-weight: 600; border: 1px solid rgba(31, 35, 40, .15); background: var(--subtle); color: var(--ink); border-radius: 6px; padding: 0 12px; line-height: 26px; }
+button:not([class]):hover { background: var(--border-soft); }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; }
+.linkbtn:hover { color: var(--btn); }
+:focus-visible { outline-color: var(--mint); }

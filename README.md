@@ -34,7 +34,7 @@ Then open the address it prints (usually http://localhost:8787).
 
 - Passwords are hashed with PBKDF2 (100,000 rounds). If logins ever fail with "exceeded CPU time limit" on the free Workers plan, the paid Workers plan ( a month) fixes it.
 - Posting, logging in and signing up are rate limited.
-- The `mint` tool is served at /mint.mjs and lives in `public/mint.mjs`. Files over 1 MB are skipped for now, and Mint does not merge yet.
+- The `mint` tool is served at /mint.mjs and lives in `public/mint.mjs`. Files over 1 MB are skipped for now, and the `mint` tool does not merge yet (merging is done on the website: Spoon, Knife and Whisk).
 - License: MIT, the Unlicense or CC0 (your choice). See LICENSE.
 - Keydown: `public/Keydown.js` (a copy of the Keydown engine) is loaded only when a page needs it. A name ending in `.kd` gets a button for the Keydown editor (Source, View, Visual), and README.kd is drawn on the repo page. Rendered Keydown is cleaned again by `public/kd.js` before it reaches the page.
 
@@ -63,3 +63,12 @@ Then open the address it prints (usually http://localhost:8787).
 - Profile pictures: Change picture on your profile or in Settings. They are cropped square in the browser, kept under 400 KB, and served from /api/avatar/NAME
 
 - Light and dark mode: a sun/moon button in the top bar flips between them (it is remembered in this browser), and Settings also has "Match my device". public/theme.js sets the theme before the page is drawn so nothing flashes.
+
+## Spoons, Knives, Whisks and Record (version 6)
+
+- Spoon: on an open pull request, merges it into the repo's main line, so the repo is up to date with it. Conflicts are resolved file by file, the same as before
+- Knife: merges a pull request into a line other than the main line (you pick it from a menu). "Knife a line" on the Pull requests page merges one line into another with no pull request at all. The line it went into is remembered on the pull request
+- Whisk: pick several open pull requests, a variation and an order, look at the combined changes, then make ONE new pull request on a new line named whisk-N. Variations: Fold (each one added in order, stops on a conflict), Stack (stops at the first conflict and keeps what came before), Squash (one save), Cherry (the saves of each one picked one by one) and Fold, skip conflicts (a conflicting pull request is left out and listed). The whisked pull request links its sources, and spooning or knifing it merges the pull requests inside it too
+- A new diff viewer on saves, pull requests, whisks and knives: Unified or Split view (remembered), line numbers, changed words marked, a file list with +/- counts, and Open all / Close all
+- Record (which save last changed each line) replaces Blame: a Record button on every file, a colour bar per save, hover to light up all lines of one save, and a button for the details of a save. It looks back through the newest 160 saves and handles files up to 3,000 lines. The old /blame address still works
+- New tables pr_actions, whisks and whisk_sources are made by the Worker itself the first time it runs after a deploy (schema.sql lists them too)

@@ -481,3 +481,55 @@ a.tile:hover { text-decoration: none; border-color: var(--mint); }
 .featbox { border: 1px solid var(--mint); background: var(--mint-bg); border-radius: 8px; padding: 4px 14px 12px; margin-bottom: 18px; }
 .featbox h3 { margin: 10px 0 6px; }
 .row2 { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+
+/* ---- the diff viewer: unified and split, word marks, file list ---- */
+.diffhd { position: sticky; top: 0; z-index: 2; }
+.dfiles { border-bottom: 1px solid var(--border-soft); max-height: 190px; overflow: auto; background: var(--bg); }
+.dfile { display: flex; gap: 10px; align-items: center; padding: 4px 16px; color: var(--ink); text-decoration: none; }
+.dfile:hover { background: var(--subtle); }
+.dfile .t, .diffentry .chg .t { font-size: 12px; font-weight: 600; border-radius: 2em; padding: 0 8px; line-height: 20px; width: 74px; text-align: center; flex: none; }
+.dfile .t.new { background: var(--add-bg); color: var(--add); }
+.dfile .t.changed { background: var(--mod-bg); color: var(--mod); }
+.dfile .t.removed { background: var(--del-bg); color: var(--del); }
+.dstat { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.diff td.tx { white-space: pre-wrap; word-break: break-word; }
+.diff tr.dadd td.tx, .diff td.tx.dadd, .diff td.n.dadd { background: var(--add-bg); }
+.diff tr.ddel td.tx, .diff td.tx.ddel, .diff td.n.ddel { background: var(--del-bg); }
+.diff td.tx.dnone { background: var(--subtle); }
+.diff.split table { table-layout: fixed; }
+.diff.split td.n { width: 46px; text-align: right; color: var(--muted); user-select: none; }
+.diff.split td.tx { width: calc(50% - 46px); }
+.diff.split td.tx:nth-child(2) { border-right: 1px solid var(--border-soft); }
+mark.wd-add { background: rgba(46, 160, 67, .38); color: inherit; border-radius: 2px; padding: 0; }
+mark.wd-del { background: rgba(248, 81, 73, .38); color: inherit; border-radius: 2px; padding: 0; }
+@media (max-width: 700px) { .diff.split table { table-layout: auto; } .dfiles { max-height: 130px; } }
+
+/* ---- Spoon, Knife and Whisk ---- */
+.spoonrow { align-items: center; gap: 10px; flex-wrap: wrap; }
+.knifegrp { display: inline-flex; gap: 6px; align-items: center; }
+.knifegrp select { max-width: 180px; }
+.whiskbox { margin-bottom: 12px; border-left: 4px solid var(--mint); }
+.wsrc { padding: 6px 0; gap: 10px; align-items: center; }
+.badge.wst { font-size: 11px; margin-left: 6px; }
+.badge.wst.included { background: var(--mint-bg); color: var(--link); border-color: var(--mint); }
+.badge.wst.partial { background: var(--mod-bg); color: var(--mod); border-color: var(--mod); }
+.badge.wst.skipped { background: var(--del-bg); color: var(--del); border-color: var(--del); }
+.wpick { gap: 10px; align-items: center; cursor: pointer; padding: 8px 12px; }
+.whiskvars { display: grid; gap: 8px; }
+.wvar { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.wvar.on { border-color: var(--mint); background: var(--mint-bg); }
+.wvar input { margin-top: 4px; }
+.whiskprev { margin: 8px 0 16px; }
+.whiskskip { margin: 8px 0; padding: 8px 12px; background: var(--subtle); border-radius: 8px; }
+.whiskerr .err { display: block; margin-bottom: 4px; }
+
+/* ---- Record (who wrote each line) ---- */
+.recnote { padding-top: 8px; }
+.code.blame td.bbar { width: 4px; min-width: 4px; padding: 0; }
+.code.blame .bline1 { display: flex; gap: 6px; align-items: flex-start; justify-content: space-between; }
+.code.blame .bmore { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; flex: none; }
+.code.blame .bmore:hover { color: var(--ink); }
+.code.blame tr.blit td.tx, .code.blame tr.blit td.n { background: var(--mint-bg); }
+.code.blame tr.bcard td { background: var(--subtle); border-top: 1px solid var(--border-soft); white-space: normal; }
+.code.blame .bcardin { padding: 8px 12px; display: grid; gap: 4px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.code.blame td.tx { white-space: pre; }

@@ -176,7 +176,7 @@
       nav.append(
         h('a', { class: 'bell', href: '/notifications', 'data-link': true, title: 'Notifications (g then n)', 'aria-label': 'Notifications' }, icon('bell'), me.unread ? h('span', { class: 'bdg' }, me.unread > 99 ? '99+' : me.unread) : null),
         h('a', { class: 'hbtn', href: '/new', 'data-link': true, title: 'Make a new repo' }, '+ New'),
-        me.admin ? h('a', { href: '/admin', 'data-link': true }, 'Admin') : null,
+        ...(me.admin ? [h('a', { href: '/admin', 'data-link': true }, 'Admin')] : []),
         h('a', { href: '/settings', 'data-link': true }, 'Settings'),
         h('a', { href: '/' + me.username, 'data-link': true, title: 'Your profile' }, avatar(me.username))
       );
@@ -352,7 +352,7 @@
     toast('Done!');
   }
 
-  // ---------- real line-by-line differences ----------
+  // ---------- real line-by-line differences: one viewer for saves, pull requests and whisks ----------
   function diffLines(a, b) {
     let s = 0;
     while (s < a.length && s < b.length && a[s] === b[s]) s++;
@@ -377,19 +377,65 @@
     return ops;
   }
   const linesOf = (t) => { const l = t.split('\n'); if (l.length > 1 && l[l.length - 1] === '') l.pop(); return t === '' ? [] : l; };
-  function diffView(ops) {
+  // word-level marks: for a removed line and the added line that replaces it, find the middle part that really changed
+  const tokensOf = (t) => t.match(/\s+|[A-Za-z0-9_]+|[^\sA-Za-z0-9_]/g) || [];
+  function wordMarks(a, b) {
+    if (a.length > 600 || b.length > 600) return null;
+    const A = tokensOf(a), B = tokensOf(b);
+    let st = 0;
+    while (st < A.length && st < B.length && A[st] === B[st]) st++;
+    let ea = A.length, eb = B.length;
+    while (ea > st && eb > st && A[ea - 1] === B[eb - 1]) { ea--; eb--; }
+    const same = st + (A.length - ea);
+    if (same / Math.max(1, Math.min(A.length, B.length)) < 0.3) return null; // too different: the whole line is the change
+    const cut = (T, from, to) => [T.slice(0, from).join(''), T.slice(from, to).join(''), T.slice(to).join('')];
+    return [cut(A, st, ea), cut(B, st, eb)];
+  }
+  const cellText = (it) => (it.marks ? [it.marks[0], it.marks[1] ? h('mark', { class: it.k === 'del' ? 'wd-del' : 'wd-add' }, it.marks[1]) : null, it.marks[2]] : it.text === '' ? ' ' : it.text);
+  // mode 'unified' = one column, 'split' = old on the left and new on the right
+  function diffView(ops, mode) {
     const keep = new Array(ops.length).fill(false);
     ops.forEach((o, i) => { if (o[0] !== '=') for (let k = Math.max(0, i - 3); k <= Math.min(ops.length - 1, i + 3); k++) keep[k] = true; });
-    const rows = [];
+    const items = [];
     let l1 = 0, l2 = 0, skipped = 0;
     ops.forEach((o, i) => {
       if (o[0] !== '+') l1++;
       if (o[0] !== '-') l2++;
       if (!keep[i]) { skipped++; return; }
-      if (skipped) { rows.push(h('tr', { class: 'dskip' }, h('td', { colspan: 4 }, '... ' + skipped + ' unchanged line' + (skipped === 1 ? '' : 's') + ' ...'))); skipped = 0; }
-      rows.push(h('tr', { class: 'd' + (o[0] === '+' ? 'add' : o[0] === '-' ? 'del' : 'ctx') }, h('td', { class: 'n' }, o[0] === '+' ? '' : l1), h('td', { class: 'n' }, o[0] === '-' ? '' : l2), h('td', { class: 'sg' }, o[0] === '=' ? '' : o[0]), h('td', null, o[1])));
+      if (skipped) { items.push({ k: 'skip', n: skipped }); skipped = 0; }
+      items.push({ k: o[0] === '=' ? 'ctx' : o[0] === '+' ? 'add' : 'del', a: o[0] === '+' ? '' : l1, b: o[0] === '-' ? '' : l2, text: o[1] });
     });
-    if (skipped) rows.push(h('tr', { class: 'dskip' }, h('td', { colspan: 4 }, '... ' + skipped + ' unchanged line' + (skipped === 1 ? '' : 's') + ' ...')));
+    if (skipped) items.push({ k: 'skip', n: skipped });
+    const skipRow = (n, cols) => h('tr', { class: 'dskip' }, h('td', { colspan: cols }, '... ' + n + ' unchanged line' + (n === 1 ? '' : 's') + ' ...'));
+    // pair each block of removed lines with the added lines that follow it
+    const blocks = [];
+    for (let i = 0; i < items.length;) {
+      if (items[i].k !== 'del' && items[i].k !== 'add') { blocks.push({ ctx: items[i] }); i++; continue; }
+      let j = i;
+      const dels = [], adds = [];
+      while (j < items.length && items[j].k === 'del') dels.push(items[j++]);
+      while (j < items.length && items[j].k === 'add') adds.push(items[j++]);
+      if (j === i) { j++; }
+      for (let k = 0; k < Math.min(dels.length, adds.length); k++) { const m = wordMarks(dels[k].text, adds[k].text); if (m) { dels[k].marks = m[0]; adds[k].marks = m[1]; } }
+      blocks.push({ dels, adds });
+      i = j;
+    }
+    const rows = [];
+    if (mode === 'split') {
+      blocks.forEach((b) => {
+        if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, c.a), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text), h('td', { class: 'n' }, c.b), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
+        const n = Math.max(b.dels.length, b.adds.length);
+        for (let k = 0; k < n; k++) {
+          const d = b.dels[k], a = b.adds[k];
+          rows.push(h('tr', null, h('td', { class: 'n' + (d ? ' ddel' : '') }, d ? d.a : ''), h('td', { class: 'tx' + (d ? ' ddel' : ' dnone') }, d ? cellText(d) : ''), h('td', { class: 'n' + (a ? ' dadd' : '') }, a ? a.b : ''), h('td', { class: 'tx' + (a ? ' dadd' : ' dnone') }, a ? cellText(a) : '')));
+        }
+      });
+      return h('div', { class: 'code diff split' }, h('table', null, rows));
+    }
+    blocks.forEach((b) => {
+      if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, c.a), h('td', { class: 'n' }, c.b), h('td', { class: 'sg' }, ''), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
+      [...b.dels, ...b.adds].forEach((c) => rows.push(h('tr', { class: 'd' + c.k }, h('td', { class: 'n' }, c.a), h('td', { class: 'n' }, c.b), h('td', { class: 'sg' }, c.k === 'add' ? '+' : '-'), h('td', { class: 'tx' }, cellText(c)))));
+    });
     return h('div', { class: 'code diff' }, h('table', null, rows));
   }
   async function textOf(owner, name, hash, pr) {
@@ -397,28 +443,75 @@
     const b = await api('/r/' + enc(owner) + '/' + enc(name) + (pr ? '/prs/' + pr : '') + '/blob/' + hash);
     return b.enc === 'utf8' ? b.content : null;
   }
-  function diffEntry(owner, name, kind, path, oldHash, newHash, linkHref, pr) {
-    const body = h('div', { class: 'diffbody' }, h('p', { class: 'muted pad16' }, 'Loading...'));
-    const stat = h('span', { class: 'dstat muted small' });
-    const d = h('details', { class: 'diffentry' }, h('summary', { class: 'chg' }, h('span', { class: 't ' + kind }, kind), h('span', { class: 'dpath' }, path), stat), body);
-    let done = false;
-    d.addEventListener('toggle', async () => {
-      if (!d.open || done) return;
-      done = true;
-      try {
-        const [a, b] = await Promise.all([textOf(owner, name, oldHash, pr), textOf(owner, name, newHash, pr)]);
-        if (a === null || b === null) return put(body, h('p', { class: 'muted pad16' }, 'This is a binary file, so there is no line comparison.'));
-        const la = linesOf(a), lb = linesOf(b);
-        if (la.length > 3000 || lb.length > 3000) return put(body, h('p', { class: 'muted pad16' }, 'This file is too long to compare here. Use "mint diff" on your computer!'));
-        const ops = diffLines(la, lb);
-        if (!ops) return put(body, h('p', { class: 'muted pad16' }, 'Too many changes to show here!'));
-        stat.textContent = '+' + ops.filter((o) => o[0] === '+').length + ' −' + ops.filter((o) => o[0] === '-').length;
-        put(body, linkHref ? h('div', { class: 'pad16' }, link(linkHref, 'View the whole file')) : null, diffView(ops));
-      } catch (e) {
-        put(body, h('p', { class: 'err pad16' }, e.message));
-      }
+  // The viewer. files: [{ kind, path, oldHash, newHash, href }], getText(hash) gives the file's text (null = binary, '' = nothing)
+  function diffPanel(o) {
+    const files = o.files;
+    let mode = 'unified';
+    try { mode = localStorage.getItem('mint_diffview') === 'split' ? 'split' : 'unified'; } catch (e) {}
+    if (window.matchMedia && matchMedia('(max-width: 700px)').matches) mode = 'unified';
+    const entries = files.map((f) => {
+      const stat = h('span', { class: 'dstat muted small' });
+      const body = h('div', { class: 'diffbody' }, h('p', { class: 'muted pad16' }, 'Loading...'));
+      const d = h('details', { class: 'diffentry', id: null }, h('summary', { class: 'chg' }, h('span', { class: 't ' + f.kind }, f.kind), h('span', { class: 'dpath' }, f.path), stat), body);
+      return { f, stat, body, d, ops: undefined, note: null, promise: null };
     });
-    return d;
+    const listStat = entries.map(() => h('span', { class: 'dstat muted small' }));
+    const draw = (e) => {
+      if (e.note) return put(e.body, h('p', { class: 'muted pad16' }, e.note));
+      put(e.body, e.f.href ? h('div', { class: 'pad16' }, link(e.f.href, 'View the whole file')) : null, diffView(e.ops, mode));
+    };
+    const load = (e) => {
+      if (e.promise) return e.promise;
+      e.promise = (async () => {
+        try {
+          const [a, b] = await Promise.all([o.getText(e.f.oldHash), o.getText(e.f.newHash)]);
+          if (a === null || b === null) e.note = 'This is a binary file, so there is no line comparison.';
+          else {
+            const la = linesOf(a), lb = linesOf(b);
+            if (la.length > 3000 || lb.length > 3000) e.note = 'This file is too long to compare here. Use "mint diff" on your computer!';
+            else { e.ops = diffLines(la, lb); if (!e.ops) e.note = 'Too many changes to show here!'; }
+          }
+        } catch (err) { e.note = err.message; }
+        if (e.ops) { const add = e.ops.filter((x) => x[0] === '+').length, del = e.ops.filter((x) => x[0] === '-').length; e.add = add; e.del = del; e.stat.textContent = '+' + add + ' −' + del; }
+        return e;
+      })();
+      return e.promise;
+    };
+    const total = h('span', { class: 'muted small' });
+    const updateTotal = () => {
+      const done = entries.filter((e) => e.ops);
+      const add = done.reduce((n, e) => n + e.add, 0), del = done.reduce((n, e) => n + e.del, 0);
+      total.textContent = done.length ? '+' + add + ' −' + del + (done.length < entries.length ? ' so far' : '') : '';
+      entries.forEach((e, i) => { listStat[i].textContent = e.ops ? '+' + e.add + ' −' + e.del : ''; });
+    };
+    entries.forEach((e) => e.d.addEventListener('toggle', async () => { if (e.d.open) { await load(e); draw(e); updateTotal(); } }));
+    const redraw = () => entries.forEach((e) => { if (e.d.open && (e.ops || e.note)) draw(e); });
+    const bU = h('button', { type: 'button', 'aria-pressed': String(mode === 'unified'), onclick: () => setMode('unified') }, 'Unified');
+    const bS = h('button', { type: 'button', 'aria-pressed': String(mode === 'split'), onclick: () => setMode('split') }, 'Split');
+    function setMode(m) {
+      mode = m;
+      try { localStorage.setItem('mint_diffview', m); } catch (e) {}
+      bU.setAttribute('aria-pressed', String(m === 'unified'));
+      bS.setAttribute('aria-pressed', String(m === 'split'));
+      redraw();
+    }
+    const shown = entries.slice(0, o.limit || 40);
+    const toggleAll = (open) => shown.forEach((e) => { e.d.open = open; });
+    const list = shown.length > 1 ? h('div', { class: 'dfiles' }, shown.map((e, i) => h('a', { href: '#', class: 'dfile', onclick: (ev) => { ev.preventDefault(); e.d.open = true; e.d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }, h('span', { class: 't ' + e.f.kind }, e.f.kind), h('span', { class: 'dpath' }, e.f.path), listStat[i]))) : null;
+    const panel = box(
+      h('div', { class: 'hd diffhd' }, h('b', null, o.title || 'Showing ' + files.length + ' changed file' + (files.length === 1 ? '' : 's')), total, h('span', { class: 'grow' }),
+        h('span', { class: 'fview' }, bU, bS),
+        h('button', { class: 'btn small', type: 'button', onclick: () => toggleAll(true) }, 'Open all'), h('button', { class: 'btn small', type: 'button', onclick: () => toggleAll(false) }, 'Close all')),
+      list, shown.map((e) => e.d),
+      files.length > shown.length ? h('div', { class: 'pad16 muted small' }, '...and ' + (files.length - shown.length) + ' more files. Use "mint diff" on your computer to see them all!') : null);
+    // open the first few files, and count the changes in every file in the background
+    shown.slice(0, files.length <= 3 ? 3 : 2).forEach((e) => { e.d.open = true; });
+    (async () => {
+      let next = 0;
+      const worker = async () => { while (next < shown.length) { const e = shown[next++]; await load(e); if (e.d.open) draw(e); updateTotal(); } };
+      await Promise.all([worker(), worker(), worker()]);
+    })();
+    return panel;
   }
   const LANG_COLORS = ['#2fc596', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#84cc16'];
   // plain text with web links and #12 issue numbers made clickable
@@ -924,7 +1017,7 @@
       }
     } else if (mime) body = h('img', { class: 'pic', alt: path, src: 'data:' + mime + ';base64,' + b.content });
     else body = h('div', { class: 'empty' }, 'This is a binary file, so there is nothing to show. Get it with the mint tool!');
-    tools.append(h('b', null, parts[parts.length - 1]), h('span', { class: 'muted small' }, info2), h('span', { class: 'grow' }), viewSwitch, h('a', { class: 'btn small', href: base + '/history' + qs({ line: lineName, path }), 'data-link': true }, icon('history'), 'History'), h('a', { class: 'btn small', href: base + '/blame' + qs({ line: lineName, at: q().get('at'), path }), 'data-link': true }, 'Blame'), h('button', { class: 'btn small', type: 'button', onclick: () => saveBytes(parts[parts.length - 1], blobBytes(b), b.enc === 'utf8' ? 'text/plain' : mime || 'application/octet-stream') }, 'Download'));
+    tools.append(h('b', null, parts[parts.length - 1]), h('span', { class: 'muted small' }, info2), h('span', { class: 'grow' }), viewSwitch, h('a', { class: 'btn small', href: base + '/history' + qs({ line: lineName, path }), 'data-link': true }, icon('history'), 'History'), h('a', { class: 'btn small', href: base + '/record' + qs({ line: lineName, at: q().get('at'), path }), 'data-link': true, title: 'Which save wrote each line' }, icon('history'), 'Record'), h('button', { class: 'btn small', type: 'button', onclick: () => saveBytes(parts[parts.length - 1], blobBytes(b), b.enc === 'utf8' ? 'text/plain' : mime || 'application/octet-stream') }, 'Download'));
     if (info.isWriter && !q().get('at') && b.enc === 'utf8') {
       tools.append(h('a', { class: 'btn small', href: base + '/edit' + qs({ line: lineName, path }), 'data-link': true }, 'Edit'));
       let sure = false;
@@ -1080,9 +1173,7 @@
         s.parent ? h('span', { class: 'muted small' }, 'after ', link(base + '/save/' + s.parent + qs({ line: lineName }), s.parent.slice(0, 8))) : h('span', { class: 'muted small' }, 'the very first save'),
         h('code', { class: 'sha' }, s.id.slice(0, 12)), h('a', { class: 'btn small', href: base + qs({ line: lineName, at: s.id }), 'data-link': true }, icon('code'), 'Browse files'))),
       h('div', { class: 'pad' }),
-      box(h('div', { class: 'hd' }, h('b', null, 'Showing ' + rows.length + ' changed file' + (rows.length === 1 ? '' : 's')), h('span', { class: 'muted small' }, 'Open a file to see what changed')),
-        rows.length ? rows.slice(0, 40).map(([t, k]) => diffEntry(owner, name, t, k, before[k], s.tree[k], t === 'removed' ? null : base + '/file' + qs({ line: lineName, at: s.id, path: k }))) : h('div', { class: 'empty' }, 'No file changes in this save!'),
-        rows.length > 40 ? h('div', { class: 'pad16 muted small' }, '...and ' + (rows.length - 40) + ' more files. Use "mint diff" on your computer to see them all!') : null));
+      rows.length ? diffPanel({ files: rows.map(([t, k]) => ({ kind: t, path: k, oldHash: before[k], newHash: s.tree[k], href: t === 'removed' ? null : base + '/file' + qs({ line: lineName, at: s.id, path: k }) })), getText: (hash) => textOf(owner, name, hash) }) : box(h('div', { class: 'empty' }, 'No file changes in this save!')));
   }
 
   // ---------- forking, marks, issues, history ----------
@@ -1225,8 +1316,8 @@
     const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/prs?state=' + state);
     const tab = (k, n) => h('button', { type: 'button', 'aria-pressed': String(state === k), onclick: () => go(base + '/pulls' + (k === 'open' ? '' : '?state=' + k)) }, n + ' ' + k);
     repoPage(ctx, 'pulls',
-      h('div', { class: 'toolbar' }, h('span', { class: 'fview' }, tab('open', r.open), tab('merged', r.merged), tab('closed', r.closed)), h('span', { class: 'grow' }), h('a', { class: 'btn primary small', href: base + '/pulls/new', 'data-link': true }, icon('plus'), 'New pull request')),
-      r.prs.length ? box(r.prs.map((p) => h('div', { class: 'row' }, prIcon(p.state), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/pulls/' + p.number, 'data-link': true }, p.title), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' ' + ago(p.created) + ' · ' + (p.source_repo === name && p.source_owner === owner ? '' : p.source_owner + '/' + p.source_repo + ':') + p.source_line + ' → ' + p.target_line)), h('span', { class: 'grow' }), p.comments ? h('span', { class: 'meta' }, icon('comment'), p.comments) : null)))
+      h('div', { class: 'toolbar' }, h('span', { class: 'fview' }, tab('open', r.open), tab('merged', r.merged), tab('closed', r.closed)), h('span', { class: 'grow' }), ctx.info.isWriter ? [h('a', { class: 'btn small', href: base + '/pulls/whisk', 'data-link': true, title: 'Combine several pull requests into one' }, 'Whisk'), ' ', h('a', { class: 'btn small', href: base + '/knife', 'data-link': true, title: 'Merge one line into another line' }, 'Knife a line'), ' '] : null, h('a', { class: 'btn primary small', href: base + '/pulls/new', 'data-link': true }, icon('plus'), 'New pull request')),
+      r.prs.length ? box(r.prs.map((p) => h('div', { class: 'row' }, prIcon(p.state), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/pulls/' + p.number, 'data-link': true }, p.title, p.whisked ? h('span', { class: 'badge wst included' }, 'whisk') : null), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' ' + ago(p.created) + ' · ' + (p.source_repo === name && p.source_owner === owner ? '' : p.source_owner + '/' + p.source_repo + ':') + p.source_line + ' → ' + p.target_line)), h('span', { class: 'grow' }), p.comments ? h('span', { class: 'meta' }, icon('comment'), p.comments) : null)))
         : box(h('div', { class: 'empty' }, h('h2', null, 'No ' + state + ' pull requests'), h('p', null, 'A pull request asks to merge the changes on one line into another. Fork the repo, make changes, then open one!'))));
   }
 
@@ -1300,26 +1391,64 @@
       h('p', { class: 'muted' }, h('b', null, link('/' + pr.author, pr.author)), pr.state === 'merged' ? ' merged ' : ' wants to merge ', h('code', null, pr.sourceLabel), ' into ', h('code', null, pr.targetLine), pr.mergedBy ? ' (merged by ' + pr.mergedBy + ')' : ''), tabs);
     if (tab === 'files') {
       const keepLine = pr.targetLine;
-      return repoPage(ctx, 'pulls', head, r.files.length ? box(h('div', { class: 'hd' }, h('b', null, r.files.length + ' changed file' + (r.files.length === 1 ? '' : 's')), h('span', { class: 'muted small' }, 'Open a file to see the changes')), r.files.map((f) => diffEntry(owner, name, f.kind, f.path, f.oldHash, f.newHash, null, pr.number))) : box(h('div', { class: 'empty' }, 'No file changes!')));
+      return repoPage(ctx, 'pulls', head, r.files.length ? diffPanel({ files: r.files, getText: (hash) => textOf(owner, name, hash, pr.number) }) : box(h('div', { class: 'empty' }, 'No file changes!')));
     }
     // reviews and merge
     const resolutions = {};
     const mergeBox = (() => {
-      if (pr.state === 'merged') return h('div', { class: 'box pad16 mergebox merged' }, icon('merge'), h('b', null, ' Merged'), h('span', { class: 'muted' }, ' into ' + pr.targetLine + (pr.mergedSave ? ' as ' + pr.mergedSave.slice(0, 8) : '') + '.'));
+      if (pr.state === 'merged') {
+        const how = r.how || { kind: 'merge', line: pr.targetLine };
+        const verb = how.kind === 'spoon' ? ' Spooned' : how.kind === 'knife' ? ' Knifed' : how.kind === 'whisk' ? ' Merged through a whisk' : ' Merged';
+        return h('div', { class: 'box pad16 mergebox merged' }, icon('merge'), h('b', null, verb), h('span', { class: 'muted' }, ' into ' + how.line + (pr.mergedSave ? ' as ' + pr.mergedSave.slice(0, 8) : '') + '.'));
+      }
       if (pr.state === 'closed') return h('div', { class: 'box pad16 mergebox' }, icon('pr', 'closed'), h('b', null, ' Closed'), h('span', { class: 'muted' }, ' without merging.'));
       if (r.error) return h('div', { class: 'box pad16 mergebox' }, h('span', { class: 'err' }, r.error));
-      if (r.upToDate) return h('div', { class: 'box pad16 mergebox' }, h('b', null, 'Nothing left to merge'), h('span', { class: 'muted' }, ' Everything here is already in ' + pr.targetLine + '.'));
-      const conflicts = r.conflicts.length ? h('div', null, h('p', null, h('b', null, r.conflicts.length + ' file(s) changed on both sides.'), ' Choose which version to keep:'), r.conflicts.map((p) => h('div', { class: 'row2 conf' }, h('code', null, p), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'cf-' + p, value: 'ours', onchange: () => (resolutions[p] = 'ours') }), ' keep ' + pr.targetLine), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'cf-' + p, value: 'theirs', onchange: () => (resolutions[p] = 'theirs') }), ' use the pull request')))) : null;
+      const sp = r.spoon;
+      if (!sp || sp.error) return h('div', { class: 'box pad16 mergebox' }, h('span', { class: 'err' }, sp ? sp.error : r.error || 'This cannot be merged right now.'));
       const rv = r.reviews;
-      return h('div', { class: 'box pad16 mergebox ' + (r.conflicts.length ? 'warn' : 'good') },
-        h('div', null, icon(r.conflicts.length ? 'issue' : 'check'), h('b', null, r.conflicts.length ? ' Needs a decision' : r.fastForward ? ' Ready to merge (fast-forward)' : ' Ready to merge'), rv.approved || rv.changes ? h('span', { class: 'muted' }, ' · ' + (rv.approved ? rv.approved + ' approved' : '') + (rv.approved && rv.changes ? ', ' : '') + (rv.changes ? rv.changes + ' asking for changes' : '')) : null),
-        conflicts,
-        r.canMerge ? h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => {
-          if (r.conflicts.some((p) => !resolutions[p])) throw new Error('Choose a version for every file that conflicts!');
-          await api(apiBase + '/prs/' + pr.number + '/merge', { method: 'POST', body: { resolutions } });
-          toast('Merged!');
-          render();
-        }) }, icon('merge'), 'Merge pull request')) : h('p', { class: 'muted small' }, 'Only the owner and collaborators can merge.'), err);
+      const confBox = h('div');
+      const knifeSel = h('select', { id: 'kn', 'aria-label': 'Knife into', onchange: () => showKnife() }, (r.knifeLines || []).map((l) => h('option', { value: l }, l)));
+      let mode = 'spoon', knifeInfo = null;
+      const conflictsFor = () => (mode === 'spoon' ? sp.conflicts : knifeInfo ? knifeInfo.conflicts : []);
+      const drawConf = () => {
+        const list = conflictsFor();
+        put(confBox, list.length ? h('div', null, h('p', null, h('b', null, list.length + ' file(s) changed on both sides.'), ' Choose which version to keep:'), list.map((f) => h('div', { class: 'row2 conf' }, h('code', null, f), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'cf-' + mode + f, value: 'ours', onchange: () => (resolutions[f] = 'ours') }), ' keep ' + (mode === 'spoon' ? sp.line : knifeSel.value)), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'cf-' + mode + f, value: 'theirs', onchange: () => (resolutions[f] = 'theirs') }), ' use the pull request')))) : null);
+      };
+      const knifeNote = h('span', { class: 'muted small' });
+      async function showKnife() {
+        mode = 'knife';
+        Object.keys(resolutions).forEach((k) => delete resolutions[k]);
+        if (!knifeSel.value) return;
+        put(knifeNote, 'Checking...');
+        try { knifeInfo = await api(apiBase + '/prs/' + pr.number + '/preview?into=' + enc(knifeSel.value)); } catch (e) { put(knifeNote, h('span', { class: 'err' }, e.message)); return; }
+        put(knifeNote, knifeInfo.error ? h('span', { class: 'err' }, knifeInfo.error) : knifeInfo.upToDate ? 'Everything is already in "' + knifeSel.value + '".' : knifeInfo.conflicts.length ? knifeInfo.conflicts.length + ' file(s) need a decision.' : knifeInfo.fastForward ? 'It slides in without a merge save (a fast-forward).' : 'It merges cleanly.');
+        drawConf();
+      }
+      const go2 = (kind, into) => guard(err, async () => {
+        if (conflictsFor().some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts!');
+        await api(apiBase + '/prs/' + pr.number + '/' + kind, { method: 'POST', body: kind === 'knife' ? { into, resolutions } : { resolutions } });
+        toast(kind === 'spoon' ? 'Spooned into ' + sp.line + '!' : 'Knifed into ' + into + '!');
+        render();
+      });
+      drawConf();
+      const spoonBtn = h('button', { class: 'btn primary', type: 'button', title: 'Merge this pull request into ' + sp.line, onclick: (e) => { mode = 'spoon'; Object.keys(resolutions).forEach((k) => delete resolutions[k]); drawConf(); go2('spoon')(e); } }, icon('merge'), 'Spoon into ' + sp.line);
+      const knifeBtn = h('button', { class: 'btn', type: 'button', title: 'Merge this pull request into another line', disabled: !(r.knifeLines || []).length, onclick: (e) => { if (mode !== 'knife') { showKnife().then(() => { if (!(knifeInfo && knifeInfo.conflicts && knifeInfo.conflicts.length)) go2('knife', knifeSel.value)(e); }); return; } go2('knife', knifeSel.value)(e); } }, 'Knife into');
+      const status = sp.upToDate ? ' Nothing left to spoon' : sp.conflicts.length ? ' Needs a decision' : sp.fastForward ? ' Ready to spoon (fast-forward)' : ' Ready to spoon';
+      return h('div', { class: 'box pad16 mergebox ' + (sp.conflicts.length ? 'warn' : 'good') },
+        h('div', null, icon(sp.conflicts.length ? 'issue' : 'check'), h('b', null, status), rv.approved || rv.changes ? h('span', { class: 'muted' }, ' · ' + (rv.approved ? rv.approved + ' approved' : '') + (rv.approved && rv.changes ? ', ' : '') + (rv.changes ? rv.changes + ' asking for changes' : '')) : null),
+        h('p', { class: 'muted small' }, 'Spoon merges this pull request into ' + sp.line + ' so the repo is up to date with it. Knife merges it into another line instead.'),
+        confBox,
+        r.canMerge ? h('div', { class: 'row2 spoonrow' }, spoonBtn, h('span', { class: 'knifegrp' }, knifeBtn, knifeSel), knifeNote) : h('p', { class: 'muted small' }, 'Only the owner and collaborators can spoon or knife.'), err);
+    })();
+    const whiskBox = (() => {
+      const parts = [];
+      if (r.whisk) {
+        const lab = { included: 'in the whisk', partial: 'partly in the whisk', skipped: 'left out' };
+        parts.push(h('div', { class: 'box pad16 whiskbox' }, h('div', null, icon('merge'), h('b', null, ' A whisk (' + r.whisk.label + ')'), h('span', { class: 'muted' }, ' of ' + r.whisk.sources.length + ' pull requests. Spooning or knifing it merges the ones that are in it too.')),
+          r.whisk.sources.map((x) => h('div', { class: 'row wsrc' }, prIcon(x.state), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/pulls/' + x.number, 'data-link': true }, x.title), h('div', { class: 'muted small' }, '#' + x.number + ' by ' + x.author + (x.note ? ' · ' + x.note : ''))), h('span', { class: 'grow' }), h('span', { class: 'badge wst ' + x.status }, lab[x.status] || x.status)))));
+      }
+      if (r.whiskedInto && r.whiskedInto.length) parts.push(h('div', { class: 'box pad16 whiskbox' }, icon('merge'), h('b', null, ' Whisked'), h('span', { class: 'muted' }, ' into '), r.whiskedInto.map((x, i) => [i ? ', ' : '', link(base + '/pulls/' + x.number, '#' + x.number + ' ' + x.title)])));
+      return parts;
     })();
     const typeOf = (c) => (c.kind === 'approve' ? h('span', { class: 'badge istate open' }, 'approved') : c.kind === 'changes' ? h('span', { class: 'badge istate closed' }, 'asked for changes') : null);
     const reviewButtons = me && me.username !== pr.author && r.canMerge ? h('div', { class: 'row2' },
@@ -1328,14 +1457,130 @@
     repoPage(ctx, 'pulls', head,
       card(pr.author, 'opened ' + ago(pr.created), pr.body ? issueText(pr.body, base) : h('span', { class: 'muted' }, 'No details given.'), reactionBar(owner, name, 'pr', pr.id, pr.reactions)),
       r.comments.map((c) => card(c.author, ago(c.created), c.body ? issueText(c.body, base) : h('span', { class: 'muted' }, '(no comment)'), reactionBar(owner, name, 'pr_comment', c.id, c.reactions), typeOf(c))),
-      mergeBox,
+      whiskBox, mergeBox,
       me ? h('div', { class: 'box pad16 icard' }, text, h('div', { class: 'row2' },
         h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { if (!text.value.trim()) throw new Error('Write something first!'); await api(apiBase + '/prs/' + pr.number + '/comments', { method: 'POST', body: { body: text.value } }); render(); }) }, 'Comment'),
         r.canManage && pr.state !== 'merged' ? h('button', { class: 'btn', type: 'button', onclick: guard(err, async () => { await api(apiBase + '/prs/' + pr.number, { method: 'PATCH', body: { state: pr.state === 'open' ? 'closed' : 'open' } }); render(); }) }, pr.state === 'open' ? 'Close pull request' : 'Reopen') : null),
         reviewButtons) : h('p', { class: 'muted' }, link('/login', 'Sign in'), ' to comment.'));
   }
 
-  // ---------- searching the code, blame, insights ----------
+
+  // ---------- Whisk: combine several pull requests into one ----------
+  const WHISKS = [
+    ['fold', 'Fold', 'Adds each pull request on top of the last, in your order, one merge save each. If two of them change the same file differently, it stops and tells you which.'],
+    ['stack', 'Stack', 'Same as Fold, but when one conflicts it stops there. Everything before it is kept, and the rest are left out.'],
+    ['squash', 'Squash', 'Combines everything into a single save. A tidy history, with the details in the whisk.'],
+    ['cherry', 'Cherry', 'Picks the saves of each pull request one by one, keeping their messages and authors. A save that conflicts is left out on its own.'],
+    ['foldskip', 'Fold, skip conflicts', 'Like Fold, but a pull request that conflicts is left out (and listed) instead of stopping everything.'],
+  ];
+  async function repoWhisk(owner, name) {
+    if (!me) return go('/login', true);
+    const ctx = await loadRepo(owner, name);
+    const { info, base } = ctx;
+    setTitle('Whisk · ' + owner + '/' + name);
+    const apiBase = '/r/' + enc(owner) + '/' + enc(name);
+    if (!info.isWriter) return repoPage(ctx, 'pulls', h('div', { class: 'box' }, h('div', { class: 'empty' }, h('h2', null, 'Only the owner and collaborators can whisk'), h('p', null, 'A whisk makes a new line and a new pull request, so it needs write access.'))));
+    const list = (await api(apiBase + '/prs?state=open')).prs.filter((x) => !x.whisked).sort((x, y) => x.number - y.number); // oldest first, so picking them in order whisks them in order
+    const err = errBox();
+    const picked = (q().get('prs') || '').split(',').map((x) => parseInt(x, 10)).filter((x) => list.some((p) => p.number === x));
+    let variation = 'fold';
+    const target = h('select', { id: 'wt', 'aria-label': 'Whisk into', onchange: () => preview() }, (info.lines.length ? info.lines : [{ name: 'main' }]).map((l) => h('option', { value: l.name, selected: l.name === info.settings.defaultLine }, l.name)));
+    const title = h('input', { id: 'wtt', maxlength: 120, placeholder: 'A title (or leave it and we will write one)', autocomplete: 'off' });
+    const body = h('textarea', { id: 'wb', maxlength: 4000, 'aria-label': 'Details', placeholder: 'Anything to add? (optional)' });
+    const pickBox = h('div'), orderBox = h('div'), varBox = h('div', { class: 'whiskvars' }), result = h('div', { class: 'whiskprev' });
+    const create = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Whisk them!');
+    const drawPicks = () => {
+      put(pickBox, list.length ? list.map((p) => h('label', { class: 'row wpick' }, h('input', { type: 'checkbox', checked: picked.includes(p.number), onchange: (e) => { if (e.target.checked) picked.push(p.number); else picked.splice(picked.indexOf(p.number), 1); drawPicks(); preview(); } }), h('div', { class: 'markinfo' }, h('b', null, p.title), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' · ' + p.source_line + ' → ' + p.target_line)))) : h('div', { class: 'empty' }, 'There are no open pull requests to whisk. Whisks need at least two!'));
+      put(orderBox, picked.length > 1 ? [h('div', { class: 'muted small' }, 'Whisk order (the first goes in first):'), picked.map((n, i) => { const p = list.find((x) => x.number === n); return h('div', { class: 'row wsrc' }, h('span', { class: 'muted' }, (i + 1) + '.'), h('span', { class: 'grow' }, '#' + n + ' ' + p.title), h('button', { class: 'btn small', type: 'button', disabled: i === 0, 'aria-label': 'Move up', onclick: () => { picked.splice(i - 1, 0, picked.splice(i, 1)[0]); drawPicks(); preview(); } }, '↑'), h('button', { class: 'btn small', type: 'button', disabled: i === picked.length - 1, 'aria-label': 'Move down', onclick: () => { picked.splice(i + 1, 0, picked.splice(i, 1)[0]); drawPicks(); preview(); } }, '↓')); })] : null);
+    };
+    const drawVars = () => put(varBox, WHISKS.map(([k, label, desc]) => h('label', { class: 'wvar' + (variation === k ? ' on' : '') }, h('input', { type: 'radio', name: 'wv', value: k, checked: variation === k, onchange: () => { variation = k; drawVars(); preview(); } }), h('div', null, h('b', null, label), h('div', { class: 'muted small' }, desc)))));
+    let seq = 0, timer = null;
+    function preview() {
+      clearTimeout(timer);
+      create.disabled = true;
+      if (picked.length < 2) return put(result, h('span', { class: 'muted' }, 'Pick at least two pull requests to see what the whisk would make...'));
+      put(result, h('span', { class: 'muted' }, 'Whisking a preview...'));
+      timer = setTimeout(async () => {
+        const my = ++seq;
+        let r;
+        try { r = await api(apiBase + '/whisk/preview', { method: 'POST', body: { prs: picked, variation, target: target.value } }); } catch (e) { if (my === seq) put(result, h('span', { class: 'err' }, e.message)); return; }
+        if (my !== seq) return;
+        if (!r.ok) return put(result, h('div', { class: 'whiskerr' }, h('span', { class: 'err' }, r.error), r.skipped && r.skipped.length ? r.skipped.map((x) => h('div', { class: 'muted small' }, '#' + x.number + ': ' + x.reason)) : null));
+        create.disabled = false;
+        put(result, h('div', null, h('b', null, r.label + ': ' + r.included.length + ' pull request' + (r.included.length === 1 ? '' : 's') + ' mixed into ' + r.saves + ' save' + (r.saves === 1 ? '' : 's') + ', ' + r.files.length + ' changed file' + (r.files.length === 1 ? '' : 's') + ' in "' + r.target + '"')),
+          r.included.map((x) => h('div', { class: 'muted small' }, '✓ #' + x.number + ' ' + x.title + (x.status === 'partial' ? ' (partly: ' + x.note + ')' : ''))),
+          r.skipped.length ? h('div', { class: 'whiskskip' }, h('b', { class: 'small' }, 'Left out:'), r.skipped.map((x) => h('div', { class: 'muted small' }, '#' + x.number + ' ' + x.title + ' — ' + x.reason))) : null,
+          r.files.length ? diffPanel({ files: r.files, title: 'The combined changes', getText: async (hash) => { if (!hash) return ''; const b = await api(apiBase + '/whisk/blob/' + hash + '?prs=' + picked.join(',')); return b.enc === 'utf8' ? b.content : null; } }) : null);
+      }, 250);
+    }
+    create.addEventListener('click', guard(err, async () => {
+      const r = await api(apiBase + '/whisk', { method: 'POST', body: { prs: picked, variation, target: target.value, title: title.value, body: body.value } });
+      toast('Whisked! ' + r.included + ' in' + (r.skipped ? ', ' + r.skipped + ' left out' : '') + '!');
+      go(base + '/pulls/' + r.number);
+    }));
+    repoPage(ctx, 'pulls', h('div', { class: 'formpage wide' }, h('h2', null, 'Whisk pull requests together'),
+      h('p', { class: 'muted' }, 'A whisk mixes several open pull requests into one new pull request. Pick them, choose a variation, and look at the combined changes before you make it. When the whisked pull request is spooned or knifed, the ones inside it are merged too!'),
+      h('h3', null, '1. Pick the pull requests'), box(pickBox), orderBox,
+      h('h3', null, '2. Pick a variation'), varBox,
+      h('h3', null, '3. Whisk into'), h('div', { class: 'row2' }, h('label', { class: 'small' }, 'The new pull request goes into ', target)),
+      h('h3', null, 'Preview'), result,
+      h('label', { for: 'wtt' }, 'Title'), title, h('label', { for: 'wb' }, 'Details'), body, err, h('p', null, create)));
+    drawPicks(); drawVars(); preview();
+  }
+
+  // ---------- Knife a line: merge one line into another line, no pull request needed ----------
+  async function repoKnife(owner, name) {
+    if (!me) return go('/login', true);
+    const ctx = await loadRepo(owner, name);
+    const { info, base } = ctx;
+    setTitle('Knife · ' + owner + '/' + name);
+    const apiBase = '/r/' + enc(owner) + '/' + enc(name);
+    if (!info.isWriter) return repoPage(ctx, 'pulls', h('div', { class: 'box' }, h('div', { class: 'empty' }, h('h2', null, 'Only the owner and collaborators can knife'), h('p', null, 'A knife merges one line into another, so it needs write access.'))));
+    const def = info.settings.defaultLine;
+    const lines = info.lines.map((l) => l.name);
+    const targets = lines.filter((l) => l !== def);
+    const err = errBox();
+    const resolutions = {};
+    const src = h('select', { id: 'ks', 'aria-label': 'Merge this line', onchange: () => compare() }, lines.map((l) => h('option', { value: l }, l)));
+    const tgt = h('select', { id: 'kt', 'aria-label': 'into this line', onchange: () => compare() }, targets.map((l) => h('option', { value: l }, l)));
+    if (targets.length && lines.length > 1) src.value = lines.find((l) => l !== targets[0]) || lines[0];
+    const preview = h('div', { class: 'box pad16' }, h('span', { class: 'muted' }, 'Pick two lines to compare...'));
+    const msg = h('input', { id: 'km', maxlength: 200, placeholder: 'A message for the merge save (optional)', autocomplete: 'off' });
+    const go3 = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Knife it!');
+    let seq = 0, conflicts = [];
+    async function compare() {
+      Object.keys(resolutions).forEach((k) => delete resolutions[k]);
+      conflicts = [];
+      go3.disabled = true;
+      if (!targets.length) return put(preview, h('span', { class: 'muted' }, 'A knife goes into a line other than "' + def + '", and this repo only has that one line so far. Make another line first!'));
+      if (src.value === tgt.value) return put(preview, h('span', { class: 'muted' }, 'Pick two different lines!'));
+      const my = ++seq;
+      put(preview, h('span', { class: 'muted' }, 'Comparing...'));
+      let r;
+      try { r = await api(apiBase + '/compare' + qs({ base: tgt.value, head: src.value })); } catch (e) { if (my === seq) put(preview, h('span', { class: 'err' }, e.message)); return; }
+      if (my !== seq) return;
+      if (!r.ok) return put(preview, h('span', { class: 'err' }, r.error));
+      if (r.upToDate) return put(preview, h('span', { class: 'muted' }, 'Everything on "' + src.value + '" is already in "' + tgt.value + '", so there is nothing to merge!'));
+      conflicts = r.conflicts;
+      go3.disabled = false;
+      put(preview, h('b', null, r.ahead + (r.ahead === 1 ? ' save' : ' saves') + ' ahead, ' + r.files.length + ' changed file' + (r.files.length === 1 ? '' : 's')), h('div', { class: 'muted small' }, r.fastForward ? 'It slides in without a merge save (a fast-forward).' : conflicts.length ? conflicts.length + ' file(s) changed on both sides, so choose a version for each below.' : 'It merges cleanly.'),
+        conflicts.map((f) => h('div', { class: 'row2 conf' }, h('code', null, f), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'kc-' + f, onchange: () => (resolutions[f] = 'ours') }), ' keep ' + tgt.value), h('label', { class: 'small' }, h('input', { type: 'radio', name: 'kc-' + f, onchange: () => (resolutions[f] = 'theirs') }), ' use ' + src.value))),
+        r.files.length ? diffPanel({ files: r.files, title: 'What the knife brings in', limit: 20, getText: async (hash) => { if (!hash) return ''; const b = await api(apiBase + '/blob/' + hash); return b.enc === 'utf8' ? b.content : null; } }) : null);
+    }
+    go3.addEventListener('click', guard(err, async () => {
+      if (conflicts.some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts!');
+      await api(apiBase + '/knife', { method: 'POST', body: { source: src.value, target: tgt.value, message: msg.value, resolutions } });
+      toast('Knifed "' + src.value + '" into "' + tgt.value + '"!');
+      go(base + qs({ line: tgt.value }));
+    }));
+    repoPage(ctx, 'pulls', h('div', { class: 'formpage wide' }, h('h2', null, 'Knife a line'),
+      h('p', { class: 'muted' }, 'A knife merges one line into another line, without a pull request. It never goes into "' + def + '": that is what Spoon is for!'),
+      h('div', { class: 'row2' }, h('label', { class: 'small' }, 'Merge ', src), h('label', { class: 'small' }, ' into ', tgt)), preview,
+      h('label', { for: 'km' }, 'Message'), msg, err, h('p', null, go3)));
+    compare();
+  }
+
+  // ---------- searching the code, Record (who wrote each line), insights ----------
   async function repoSearch(owner, name) {
     const ctx = await loadRepo(owner, name);
     const { lineName, base } = ctx;
@@ -1353,24 +1598,60 @@
     input.focus();
   }
 
-  async function repoBlame(owner, name) {
+  async function repoRecord(owner, name) {
     const ctx = await loadRepo(owner, name);
     const { lineName, base } = ctx;
     const path = q().get('path') || '';
-    setTitle('Blame · ' + path);
-    const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/blame' + qs({ path, line: lineName, at: q().get('at') }));
+    setTitle('Record · ' + path);
+    const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/record' + qs({ path, line: lineName, at: q().get('at') }));
+    const hue = (id) => parseInt(id.slice(0, 6), 16) % 360;
+    const full = (t) => new Date(t).toLocaleString();
     const rows = [];
     let prev = -1;
+    const table = h('table', null);
+    const closeCards = () => table.querySelectorAll('tr.bcard').forEach((x) => x.remove());
     r.lines.forEach((l, i) => {
-      const s = r.saves[l.save];
+      const sv = r.saves[l.save];
       const first = l.save !== prev;
       prev = l.save;
-      rows.push(h('tr', { id: 'L' + (i + 1), class: first ? 'bfirst' : '' },
-        h('td', { class: 'bmeta' }, first ? h('div', null, h('a', { href: base + '/save/' + s.id + qs({ line: lineName }), 'data-link': true, title: s.message }, s.message.slice(0, 40)), h('div', { class: 'muted small' }, s.author + ' · ' + ago(s.time))) : null),
-        h('td', { class: 'n' }, h('a', { href: '#L' + (i + 1) }, i + 1)), h('td', null, l.text)));
+      const bar = h('td', { class: 'bbar' });
+      bar.style.background = 'hsl(' + hue(sv.id) + ', 60%, 55%)';
+      const meta = h('td', { class: 'bmeta' });
+      if (first) {
+        const more = h('button', { class: 'bmore', type: 'button', 'aria-label': 'Details of this save', 'aria-expanded': 'false' }, icon('history'));
+        put(meta, h('div', { class: 'bline1' }, h('a', { href: base + '/save/' + sv.id + qs({ line: lineName }), 'data-link': true, title: sv.message }, sv.message.slice(0, 38) || '(no message)'), more), h('div', { class: 'muted small' }, h('code', { class: 'sha' }, sv.id.slice(0, 7)), ' ' + sv.author + ' · ', h('span', { title: full(sv.time) }, ago(sv.time))));
+        more.addEventListener('click', () => {
+          const row = rowsEls[i];
+          const open = row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains('bcard');
+          closeCards();
+          more.setAttribute('aria-expanded', 'false');
+          if (open) return;
+          more.setAttribute('aria-expanded', 'true');
+          const card = h('tr', { class: 'bcard' }, h('td', { colspan: 4 }, h('div', { class: 'bcardin' }, h('b', null, sv.message || '(no message)'), h('div', { class: 'muted small' }, 'Saved by ', link('/' + sv.author, sv.author), ' on ' + full(sv.time) + ' (' + ago(sv.time) + ')'), h('div', { class: 'small' }, h('code', { class: 'sha' }, sv.id.slice(0, 12)), ' ', link(base + '/save/' + sv.id + qs({ line: lineName }), 'See what changed in this save'), ' · ', link(base + qs({ line: lineName, at: sv.id }), 'Browse the files as they were then')))));
+          row.after(card);
+        });
+      }
+      const tr = h('tr', { id: 'L' + (i + 1), class: first ? 'bfirst' : '', 'data-s': String(l.save) }, bar, meta, h('td', { class: 'n' }, h('a', { href: '#L' + (i + 1) }, i + 1)), h('td', { class: 'tx' }, l.text === '' ? ' ' : l.text));
+      rows.push(tr);
     });
-    repoPage(ctx, 'files', h('div', { class: 'crumbs' }, link(base + qs({ line: lineName }), name), h('span', { class: 'sep' }, '/'), link(base + '/file' + qs({ line: lineName, path }), path), h('span', { class: 'sep' }, '/'), h('b', null, 'Blame')),
-      box(h('div', { class: 'hd' }, h('b', null, r.lines.length + ' lines'), h('span', { class: 'muted small' }, 'from ' + r.saves.length + ' save' + (r.saves.length === 1 ? '' : 's'))), h('div', { class: 'code blame' }, h('table', null, rows))));
+    const rowsEls = rows;
+    table.append(...rows);
+    // hovering a line lights up every line from the same save
+    let lit = null;
+    table.addEventListener('mouseover', (e) => {
+      const tr = e.target.closest('tr[data-s]');
+      const s2 = tr ? tr.dataset.s : null;
+      if (s2 === lit) return;
+      lit = s2;
+      rows.forEach((x) => x.classList.toggle('blit', s2 !== null && x.dataset.s === s2));
+    });
+    table.addEventListener('mouseleave', () => { lit = null; rows.forEach((x) => x.classList.remove('blit')); });
+    const lim = r.limits || { saves: 160, lines: 3000 };
+    repoPage(ctx, 'files', h('div', { class: 'crumbs' }, link(base + qs({ line: lineName }), name), h('span', { class: 'sep' }, '/'), link(base + '/file' + qs({ line: lineName, path }), path), h('span', { class: 'sep' }, '/'), h('b', null, 'Record')),
+      box(h('div', { class: 'hd' }, h('b', null, 'Record'), h('span', { class: 'muted small' }, r.lines.length + ' line' + (r.lines.length === 1 ? '' : 's') + ', written in ' + r.saves.length + ' save' + (r.saves.length === 1 ? '' : 's')), h('span', { class: 'grow' }),
+        h('a', { class: 'btn small', href: base + '/history' + qs({ line: lineName, path }), 'data-link': true }, icon('history'), 'History'), h('a', { class: 'btn small', href: base + '/file' + qs({ line: lineName, at: q().get('at'), path }), 'data-link': true }, 'Back to the file')),
+        h('div', { class: 'pad16nb muted small recnote' }, 'Record shows which save last changed each line. It looks back through the newest ' + lim.saves + ' saves of this line and works for files up to ' + lim.lines.toLocaleString() + ' lines.' + (r.truncated ? ' This line has more saves than that, so lines older than the ones we looked at are shown with the oldest save we could see.' : '')),
+        h('div', { class: 'code blame' }, table)));
     const t = document.getElementById(location.hash.slice(1));
     if (t) t.scrollIntoView({ block: 'center' });
   }
@@ -1512,7 +1793,7 @@
       h('h2', null, 'Pull requests'),
       h('p', null, 'A pull request asks to merge the changes on one line into another, even from your own fork. Fork the repo, save and send your changes, then press New pull request on the original. The owner can read every changed line, review, and merge. If both sides changed the same file, they pick which version to keep. Say "fixes #3" in a save message or a pull request and issue 3 closes when it lands on the default line!'),
       h('h2', null, 'Also in Mintcode'),
-      h('p', null, 'Labels and assignees on issues, reactions, notifications and Watch, following people, a profile with pinned repos (and a README if you make a repo named like you), repo topics you can browse from Explore, code search, Blame, Insights, an archive switch, a default line, template repos with a Use this template button, and keyboard shortcuts (press ? to see them)!'),
+      h('p', null, 'Labels and assignees on issues, reactions, notifications and Watch, following people, a profile with pinned repos (and a README if you make a repo named like you), repo topics you can browse from Explore, code search, Record (which save wrote each line), Insights, Spoons, Knives and Whisks for merging pull requests, an archive switch, a default line, template repos with a Use this template button, and keyboard shortcuts (press ? to see them)!'),
       h('h2', null, 'Keydown files'),
       h('p', null, 'A file whose name ends in ', h('code', null, '.kd'), ' is a Keydown file. On the website it is drawn finished, with a switch to see its source. A README.kd shows up on the front page of its repo, just like a README.md. When you add or edit a .kd file, a button opens the Keydown editor with Source, View and Visual modes!'),
       h('h2', null, 'Good to know'),
@@ -1659,11 +1940,13 @@
       else if (c === 'marks') await repoMarks(a, b);
       else if (c === 'history') await repoHistory(a, b);
       else if (c === 'pulls' && d === 'new') await repoPullNew(a, b);
+      else if (c === 'pulls' && d === 'whisk') await repoWhisk(a, b);
+      else if (c === 'knife') await repoKnife(a, b);
       else if (c === 'pulls' && d) await repoPull(a, b, d);
       else if (c === 'pulls') await repoPulls(a, b);
       else if (c === 'labels') await repoLabels(a, b);
       else if (c === 'search') await repoSearch(a, b);
-      else if (c === 'blame') await repoBlame(a, b);
+      else if (c === 'record' || c === 'blame') await repoRecord(a, b);
       else if (c === 'insights') await repoInsights(a, b);
       else if (c === 'issues' && d === 'new') await repoIssueNew(a, b);
       else if (c === 'issues' && d) await repoIssue(a, b, d);

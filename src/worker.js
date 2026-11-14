@@ -313,8 +313,149 @@ function mergeTrees(tb, tt, ts, resolutions) {
   return { tree, conflicts: conflicts.sort() };
 }
 
+// ---------- Spoons (merge into the main line), Knives (merge into another line) and Whisks (many pull requests into one) ----------
+const WHISK_VARIATIONS = { fold: 'Fold', stack: 'Stack', squash: 'Squash', cherry: 'Cherry', foldskip: 'Fold, skip conflicts' };
+const treesEqual = (a, b) => { const ka = Object.keys(a); return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]); };
+// merge the changes on one line (maybe in a fork) into a line of this repo; returns { conflicts } when someone must choose, or the new head
+async function mergeLines(D, repo, srcRow, sourceLine, targetLine, user, o) {
+  const a = await analyze(D, repo, targetLine, srcRow, sourceLine);
+  if (a.error) bad(a.error);
+  if (a.upToDate) bad('Everything on "' + sourceLine + '" is already in "' + targetLine + '"!');
+  if (srcRow.id !== repo.id) {
+    // bring the saves over (files are shared by their fingerprints, so only links are added)
+    for (let i = 0; i < a.aheadIds.length; i += 40) {
+      const part = a.aheadIds.slice(i, i + 40);
+      await D.run(`INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) SELECT ?,id,parent,message,author,time,tree FROM saves WHERE repo_id=? AND id IN (${part.map(() => '?').join(',')})`, repo.id, srcRow.id, ...part);
+    }
+    await D.run('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) SELECT ?, hash FROM repo_blobs WHERE repo_id=?', repo.id, srcRow.id);
+  }
+  let newHead = a.S;
+  if (!a.fastForward) {
+    const merged = mergeTrees(await treeAt(D, repo.id, a.base), await treeAt(D, repo.id, a.T), await treeAt(D, srcRow.id, a.S), o.resolutions || {});
+    if (merged.conflicts.length) return { conflicts: merged.conflicts };
+    const save = { parent: a.T, message: o.message, author: user.username, time: Date.now(), tree: merged.tree };
+    save.id = await sha256(canonSave(save));
+    await D.run('INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) VALUES(?,?,?,?,?,?,?)', repo.id, save.id, a.T, save.message, user.username, save.time, JSON.stringify(merged.tree));
+    newHead = save.id;
+  }
+  await moveLine(D, repo.id, targetLine, a.T, newHead);
+  return { newHead, fastForward: a.fastForward, from: a.T };
+}
+// merge a pull request: kind 'spoon' = into the main line, 'knife' = into another line, 'merge' = into the line it was opened against
+async function mergePr(D, repo, pr, srcRow, user, b, kind, targetLine) {
+  if (pr.state !== 'open') bad('That pull request is not open!');
+  if (!srcRow) bad('The repo this came from is gone!');
+  const message = cleanLine(b.message, 200) || (kind === 'merge' ? 'Merge pull request #' + pr.number + ': ' + pr.title : (kind === 'spoon' ? 'Spoon' : 'Knife') + ' pull request #' + pr.number + (kind === 'knife' ? ' into ' + targetLine : '') + ': ' + pr.title);
+  const r = await mergeLines(D, repo, srcRow, pr.source_line, targetLine, user, { message, resolutions: b.resolutions });
+  if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each!', conflicts: r.conflicts }, 409);
+  const now = Date.now();
+  await D.batch([
+    D.stmt("UPDATE prs SET state='merged', merged_save=?, merged_by=?, target_line=?, updated=? WHERE id=?", r.newHead, user.id, targetLine, now, pr.id),
+    D.stmt('INSERT INTO pr_actions(pr_id,kind,target_line,save_id,user_id,created) VALUES(?,?,?,?,?,?)', pr.id, kind, targetLine, r.newHead, user.id, now),
+  ]);
+  await closeIssuesFrom(D, repo.id, [pr.title, pr.body]);
+  await notify(D, [pr.user_id], user.id, 'pr_merged', repo.id, 'pr:' + pr.number, pr.title);
+  // a whisked pull request carries its source pull requests along
+  const carried = await D.all("SELECT p.id, p.number, p.title, p.body, p.user_id FROM whisk_sources ws JOIN prs p ON p.id=ws.source_pr_id WHERE ws.whisk_pr_id=? AND ws.status IN ('included','partial') AND p.state='open'", pr.id);
+  for (const c of carried) {
+    await D.batch([
+      D.stmt("UPDATE prs SET state='merged', merged_save=?, merged_by=?, updated=? WHERE id=?", r.newHead, user.id, now, c.id),
+      D.stmt('INSERT INTO pr_actions(pr_id,kind,target_line,save_id,user_id,created) VALUES(?,?,?,?,?,?)', c.id, 'whisk', targetLine, r.newHead, user.id, now),
+      D.stmt("INSERT INTO pr_comments(pr_id,user_id,body,kind,created) VALUES(?,?,?,'comment',?)", c.id, user.id, 'Merged into "' + targetLine + '" through the whisked pull request #' + pr.number + '.', now),
+    ]);
+    await closeIssuesFrom(D, repo.id, [c.title, c.body]);
+    await notify(D, [c.user_id], user.id, 'pr_merged', repo.id, 'pr:' + c.number, c.title);
+  }
+  return json({ merged: r.newHead, fastForward: r.fastForward, kind, into: targetLine, carried: carried.map((c) => c.number) });
+}
+// work out what a whisk would make, without writing anything
+async function planWhisk(D, repo, prs, variation, target, user) {
+  const T = await lineHead(D, repo.id, target);
+  if (!T) return { ok: false, error: 'The line "' + target + '" has no saves yet!' };
+  const tT = await treeAt(D, repo.id, T);
+  let cur = tT;
+  const included = [], skipped = [], steps = [];
+  let stopped = false;
+  for (const pr of prs) {
+    const item = { number: pr.number, title: pr.title, author: pr.author };
+    if (stopped) { skipped.push({ ...item, reason: 'Not added, because an earlier pull request stopped the stack.', conflicts: [] }); continue; }
+    const srcRow = await D.first('SELECT id FROM repos WHERE id=?', pr.source_repo_id);
+    if (!srcRow) { skipped.push({ ...item, reason: 'The repo this came from is gone.', conflicts: [] }); continue; }
+    const a = await analyze(D, repo, target, srcRow, pr.source_line);
+    if (a.error) { skipped.push({ ...item, reason: a.error, conflicts: [] }); continue; }
+    if (a.upToDate) { skipped.push({ ...item, reason: 'Everything in it is already in "' + target + '".', conflicts: [] }); continue; }
+    if (variation === 'cherry') {
+      const ids = a.aheadIds.slice().reverse();
+      let applied = 0;
+      const notes = [];
+      for (const sid of ids) {
+        const sv = await D.first('SELECT parent, message, author, tree FROM saves WHERE repo_id=? AND id=?', srcRow.id, sid);
+        if (!sv) continue;
+        const pt = sv.parent ? await treeAt(D, srcRow.id, sv.parent) : {};
+        const res = mergeTrees(pt, cur, JSON.parse(sv.tree), {});
+        if (res.conflicts.length) { notes.push('Left out "' + sv.message.slice(0, 40) + '" (it conflicts in ' + res.conflicts.slice(0, 3).join(', ') + ').'); continue; }
+        if (treesEqual(res.tree, cur)) continue;
+        cur = res.tree;
+        steps.push({ message: sv.message, author: sv.author, tree: cur });
+        applied++;
+      }
+      if (!applied) skipped.push({ ...item, reason: notes[0] || 'Nothing new to add.', conflicts: [] });
+      else included.push({ ...item, status: notes.length ? 'partial' : 'included', note: notes.join(' ') });
+      continue;
+    }
+    const res = mergeTrees(await treeAt(D, repo.id, a.base), cur, await treeAt(D, srcRow.id, a.S), {});
+    if (res.conflicts.length) {
+      const why = 'It changes the same files as the pull requests before it: ' + res.conflicts.slice(0, 5).join(', ') + '.';
+      if (variation === 'foldskip') { skipped.push({ ...item, reason: why, conflicts: res.conflicts }); continue; }
+      if (variation === 'stack') { skipped.push({ ...item, reason: why, conflicts: res.conflicts }); stopped = true; continue; }
+      return { ok: false, error: '#' + pr.number + ' changes the same files as the pull requests before it (' + res.conflicts.slice(0, 5).join(', ') + '). Try "Fold, skip conflicts" to leave it out, or "Stack" to stop there!', conflicts: { [pr.number]: res.conflicts } };
+    }
+    cur = res.tree;
+    included.push({ ...item, status: 'included', note: '' });
+    if (variation !== 'squash') steps.push({ message: 'Whisk #' + pr.number + ': ' + pr.title, author: user.username, tree: cur });
+  }
+  if (!included.length) return { ok: false, error: 'Nothing could be whisked from those pull requests.', skipped };
+  if (variation === 'squash') steps.push({ message: 'Whisk ' + included.map((i) => '#' + i.number).join(', '), author: user.username, tree: cur });
+  if (steps.length > 100) return { ok: false, error: 'That whisk would make more than 100 saves. Pick fewer pull requests or use Squash!' };
+  return { ok: true, T, tree: cur, steps, included, skipped, files: changedFiles(tT, cur) };
+}
+// make the whisk: a new line holding the combined saves, and one pull request that points at the source pull requests
+async function createWhisk(D, repo, user, plan, prs, variation, target, title, body) {
+  for (const id of new Set(prs.map((p) => p.source_repo_id))) if (id !== repo.id) await D.run('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) SELECT ?, hash FROM repo_blobs WHERE repo_id=?', repo.id, id);
+  let parent = plan.T;
+  const now = Date.now();
+  const rows = [];
+  for (let i = 0; i < plan.steps.length; i++) {
+    const st = plan.steps[i];
+    const sv = { parent, message: st.message, author: st.author, time: now + i, tree: st.tree };
+    sv.id = await sha256(canonSave(sv));
+    rows.push(sv);
+    parent = sv.id;
+  }
+  await D.batch(rows.map((sv) => D.stmt('INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) VALUES(?,?,?,?,?,?,?)', repo.id, sv.id, sv.parent, sv.message, sv.author, sv.time, JSON.stringify(sv.tree))));
+  const head = parent;
+  const nextNum = (await D.first('SELECT COALESCE(MAX(number),0)+1 AS n FROM prs WHERE repo_id=?', repo.id)).n;
+  let line = 'whisk-' + nextNum;
+  for (let k = 2; await lineHead(D, repo.id, line); k++) line = 'whisk-' + nextNum + '-' + k;
+  await moveLine(D, repo.id, line, null, head);
+  const numbers = plan.included.map((i) => '#' + i.number).join(', ');
+  const ptitle = cleanLine(title, 120) || 'Whisk of ' + numbers;
+  const pbody = cleanText(body, 4000) || 'A whisk (' + WHISK_VARIATIONS[variation] + ') of ' + numbers + '.';
+  await D.run("INSERT INTO prs(repo_id,number,user_id,title,body,state,source_repo_id,source_line,target_line,head_save,base_save,created,updated) SELECT ?, COALESCE(MAX(number),0)+1, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ? FROM prs WHERE repo_id=?", repo.id, user.id, ptitle, pbody, repo.id, line, target, head, plan.T, now, now, repo.id);
+  const w = await D.first('SELECT id, number FROM prs WHERE repo_id=? AND source_line=? ORDER BY number DESC LIMIT 1', repo.id, line);
+  const byNum = new Map(prs.map((p) => [p.number, p]));
+  const sources = [...plan.included.map((i) => ({ number: i.number, status: i.status, note: i.note })), ...plan.skipped.map((i) => ({ number: i.number, status: 'skipped', note: i.reason }))];
+  await D.batch([
+    D.stmt('INSERT INTO whisks(pr_id,variation,created) VALUES(?,?,?)', w.id, variation, now),
+    ...sources.map((s, i) => D.stmt('INSERT INTO whisk_sources(whisk_pr_id,source_pr_id,position,status,note) VALUES(?,?,?,?,?)', w.id, byNum.get(s.number).id, i, s.status, String(s.note || '').slice(0, 300))),
+    ...sources.map((s) => D.stmt("INSERT INTO pr_comments(pr_id,user_id,body,kind,created) VALUES(?,?,?,'comment',?)", byNum.get(s.number).id, user.id, s.status === 'skipped' ? 'Left out of the whisked pull request #' + w.number + '.' : 'Whisked into the pull request #' + w.number + ' (' + WHISK_VARIATIONS[variation] + ').', now)),
+  ]);
+  await notify(D, [...prs.map((p) => p.user_id), ...(await audience(D, repo))], user.id, 'pr', repo.id, 'pr:' + w.number, ptitle);
+  return { number: w.number, line };
+}
+
 // ---------- newer tables: made automatically the first time the Worker runs after a deploy (schema.sql lists them too) ----------
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const DDL = [
   'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)',
   'CREATE TABLE IF NOT EXISTS marks (repo_id INTEGER NOT NULL, name TEXT NOT NULL, save_id TEXT NOT NULL, message TEXT NOT NULL DEFAULT \'\', created INTEGER NOT NULL, PRIMARY KEY (repo_id, name))',
@@ -353,6 +494,12 @@ const DDL = [
   "CREATE TABLE IF NOT EXISTS repo_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter_id INTEGER NOT NULL, repo_id INTEGER NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, admin TEXT NOT NULL, action TEXT NOT NULL, created INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS featured (repo_id INTEGER PRIMARY KEY, created INTEGER NOT NULL)",
+  // version 6: spoons, knives and whisks (how a pull request was merged, and which pull requests a whisk combined)
+  "CREATE TABLE IF NOT EXISTS pr_actions (id INTEGER PRIMARY KEY AUTOINCREMENT, pr_id INTEGER NOT NULL, kind TEXT NOT NULL, target_line TEXT NOT NULL, save_id TEXT, user_id INTEGER NOT NULL, created INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS pr_actions_pr ON pr_actions(pr_id)",
+  "CREATE TABLE IF NOT EXISTS whisks (pr_id INTEGER PRIMARY KEY, variation TEXT NOT NULL, created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS whisk_sources (whisk_pr_id INTEGER NOT NULL, source_pr_id INTEGER NOT NULL, position INTEGER NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', PRIMARY KEY (whisk_pr_id, source_pr_id))",
+  "CREATE INDEX IF NOT EXISTS whisk_sources_src ON whisk_sources(source_pr_id)",
 ];
 let schemaReady = null;
 function ensureSchema(env) {
@@ -393,6 +540,9 @@ async function purgeRepo(D, repoId) {
         D.stmt('DELETE FROM issues WHERE repo_id=?', repoId),
         D.stmt('DELETE FROM collaborators WHERE repo_id=?', repoId),
         D.stmt('DELETE FROM pr_comments WHERE pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM pr_actions WHERE pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repoId),
+        D.stmt('DELETE FROM whisk_sources WHERE whisk_pr_id IN (SELECT id FROM prs WHERE repo_id=?) OR source_pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repoId, repoId),
+        D.stmt('DELETE FROM whisks WHERE pr_id IN (SELECT id FROM prs WHERE repo_id=?)', repoId),
         D.stmt('DELETE FROM prs WHERE repo_id=?', repoId),
         D.stmt('DELETE FROM issue_labels WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repoId),
         D.stmt('DELETE FROM issue_assignees WHERE issue_id IN (SELECT id FROM issues WHERE repo_id=?)', repoId),
@@ -1266,7 +1416,7 @@ async function route(req, env, url) {
     }
 
     // --- blame: which save wrote each line
-    if (action === 'blame' && method === 'GET') {
+    if ((action === 'blame' || action === 'record') && method === 'GET') {
       const path = url.searchParams.get('path') || '';
       if (!validPath(path)) bad('That is not a good file path!');
       await rate(D, 'blame:' + (user ? user.id : req.headers.get('cf-connecting-ip') || 'x'), 30, 600);
@@ -1299,7 +1449,7 @@ async function route(req, env, url) {
         owners = next; prev = cur;
       });
       const saves = versions.map((v) => ({ id: v.save.id, author: v.save.author, time: v.save.time, message: v.save.message }));
-      return json({ lines: prev.map((t, i) => ({ text: t, save: owners[i] })), saves });
+      return json({ lines: prev.map((t, i) => ({ text: t, save: owners[i] })), saves, limits: { saves: 160, lines: 3000 }, scanned: list.length, truncated: list.length >= 160 });
     }
 
     // --- insights: who saved how much, and when
@@ -1343,7 +1493,7 @@ async function route(req, env, url) {
       const st = url.searchParams.get('state');
       const where = st === 'merged' ? "AND p.state='merged'" : st === 'closed' ? "AND p.state='closed'" : st === 'all' ? '' : "AND p.state='open'";
       const rows = await D.all(`SELECT p.number, p.title, p.state, p.created, p.updated, p.source_line, p.target_line, u.username AS author, sr.name AS source_repo, so.username AS source_owner,
-         (SELECT COUNT(*) FROM pr_comments c WHERE c.pr_id=p.id) AS comments FROM prs p JOIN users u ON u.id=p.user_id JOIN repos sr ON sr.id=p.source_repo_id JOIN users so ON so.id=sr.owner_id WHERE p.repo_id=? ${where} ORDER BY p.number DESC LIMIT 100`, repo.id);
+         (SELECT COUNT(*) FROM pr_comments c WHERE c.pr_id=p.id) AS comments, (SELECT 1 FROM whisks w WHERE w.pr_id=p.id) AS whisked FROM prs p JOIN users u ON u.id=p.user_id JOIN repos sr ON sr.id=p.source_repo_id JOIN users so ON so.id=sr.owner_id WHERE p.repo_id=? ${where} ORDER BY p.number DESC LIMIT 100`, repo.id);
       const c = await D.first("SELECT SUM(CASE WHEN state='open' THEN 1 ELSE 0 END) AS open, SUM(CASE WHEN state='closed' THEN 1 ELSE 0 END) AS closed, SUM(CASE WHEN state='merged' THEN 1 ELSE 0 END) AS merged FROM prs WHERE repo_id=?", repo.id);
       return json({ prs: rows, open: c.open || 0, closed: c.closed || 0, merged: c.merged || 0 });
     }
@@ -1396,9 +1546,21 @@ async function route(req, env, url) {
         comments.forEach((c) => { if (c.kind !== 'comment') latest[c.author] = c.kind; });
         const reviews = { approved: Object.values(latest).filter((k) => k === 'approve').length, changes: Object.values(latest).filter((k) => k === 'changes').length };
         const mergedBy = pr.merged_by ? (await D.first('SELECT username FROM users WHERE id=?', pr.merged_by)).username : null;
+        const st = await repoSettingsOf(D, repo.id);
+        let spoon = null;
+        if (pr.state === 'open' && srcRow) {
+          const as = await analyze(D, repo, st.defaultLine, srcRow, pr.source_line);
+          if (as.error) spoon = { line: st.defaultLine, error: as.error, conflicts: [], mergeable: false };
+          else { const cf = as.fastForward || as.upToDate ? [] : mergeTrees(await treeAt(D, repo.id, as.base), await treeAt(D, repo.id, as.T), ts, {}).conflicts; spoon = { line: st.defaultLine, upToDate: as.upToDate, fastForward: as.fastForward, conflicts: cf, mergeable: !as.upToDate && !cf.length }; }
+        }
+        const knifeLines = (await D.all('SELECT name FROM refs WHERE repo_id=? ORDER BY name', repo.id)).map((x) => x.name).filter((n) => n !== st.defaultLine && !(srcRow && srcRow.id === repo.id && n === pr.source_line));
+        const act = await D.first('SELECT kind, target_line FROM pr_actions WHERE pr_id=? ORDER BY id DESC LIMIT 1', pr.id);
+        const wk = await D.first('SELECT variation FROM whisks WHERE pr_id=?', pr.id);
+        const whisk = wk ? { variation: wk.variation, label: WHISK_VARIATIONS[wk.variation] || wk.variation, sources: await D.all('SELECT p.number, p.title, p.state, ws.status, ws.note, u.username AS author FROM whisk_sources ws JOIN prs p ON p.id=ws.source_pr_id JOIN users u ON u.id=p.user_id WHERE ws.whisk_pr_id=? ORDER BY ws.position', pr.id) } : null;
+        const whiskedInto = await D.all("SELECT p.number, p.title, p.state FROM whisk_sources ws JOIN prs p ON p.id=ws.whisk_pr_id WHERE ws.source_pr_id=? AND ws.status != 'skipped' ORDER BY p.number", pr.id);
         return json({
           pr: { id: pr.id, number: pr.number, title: pr.title, body: pr.body, state: pr.state, created: pr.created, updated: pr.updated, author: pr.author, sourceLabel, sourceLine: pr.source_line, targetLine: pr.target_line, mergedSave: pr.merged_save, mergedBy, reactions: rx[pr.id], base: pr.base_save, head: pr.head_save },
-          files, comments: comments.map((c) => ({ ...c, reactions: crx[c.id] })), reviews, mergeable, conflicts, fastForward, upToDate, error, canManage, canMerge: repo.isWriter && !repo.archived && pr.state === 'open',
+          files, comments: comments.map((c) => ({ ...c, reactions: crx[c.id] })), reviews, mergeable, conflicts, fastForward, upToDate, error, canManage, spoon, knifeLines, defaultLine: st.defaultLine, how: act ? { kind: act.kind, line: act.target_line } : null, whisk, whiskedInto, canMerge: repo.isWriter && !repo.archived && pr.state === 'open',
         });
       }
       if (seg[5] === 'blob' && seg[6] && method === 'GET') {
@@ -1440,35 +1602,95 @@ async function route(req, env, url) {
       if (seg[5] === 'merge' && method === 'POST') {
         need();
         asWriter();
-        if (pr.state !== 'open') bad('That pull request is not open!');
-        if (!srcRow) bad('The repo this came from is gone!');
+        return await mergePr(D, repo, pr, srcRow, user, await readJson(req, 4000), 'merge', pr.target_line);
+      }
+      // Spoon: merge the pull request into the main line, so the repo is up to date with it
+      if (seg[5] === 'spoon' && method === 'POST') {
+        need();
+        asWriter();
+        return await mergePr(D, repo, pr, srcRow, user, await readJson(req, 4000), 'spoon', (await repoSettingsOf(D, repo.id)).defaultLine);
+      }
+      // Knife: merge the pull request into a line that is not the main line
+      if (seg[5] === 'knife' && method === 'POST') {
+        need();
+        asWriter();
         const b = await readJson(req, 4000);
-        const a = await analyze(D, repo, pr.target_line, srcRow, pr.source_line);
-        if (a.error) bad(a.error);
-        if (a.upToDate) bad('Everything in this pull request is already in "' + pr.target_line + '"!');
-        if (srcRow.id !== repo.id) {
-          // bring the saves over (files are shared by their fingerprints, so only links are added)
-          for (let i = 0; i < a.aheadIds.length; i += 40) {
-            const part = a.aheadIds.slice(i, i + 40);
-            await D.run(`INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) SELECT ?,id,parent,message,author,time,tree FROM saves WHERE repo_id=? AND id IN (${part.map(() => '?').join(',')})`, repo.id, srcRow.id, ...part);
-          }
-          await D.run('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) SELECT ?, hash FROM repo_blobs WHERE repo_id=?', repo.id, srcRow.id);
+        const into = String(b.into || '');
+        if (!validLine(into)) bad('Pick a line to knife it into!');
+        if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line. Use Spoon for the main line!');
+        if (!(await lineHead(D, repo.id, into))) bad('That line does not exist yet!');
+        if (srcRow && srcRow.id === repo.id && into === pr.source_line) bad('A pull request cannot be knifed into its own line!');
+        return await mergePr(D, repo, pr, srcRow, user, b, 'knife', into);
+      }
+      // what a Spoon or a Knife into a line would do, before anyone presses the button
+      if (seg[5] === 'preview' && method === 'GET') {
+        const into = url.searchParams.get('into') || (await repoSettingsOf(D, repo.id)).defaultLine;
+        if (!validLine(into)) bad('Bad line name!');
+        if (!srcRow) return json({ error: 'The repo this came from is gone!' });
+        const a = await analyze(D, repo, into, srcRow, pr.source_line);
+        if (a.error) return json({ error: a.error });
+        const conflicts = a.fastForward || a.upToDate ? [] : mergeTrees(await treeAt(D, repo.id, a.base), await treeAt(D, repo.id, a.T), await treeAt(D, srcRow.id, a.S), {}).conflicts;
+        return json({ line: into, upToDate: a.upToDate, fastForward: a.fastForward, conflicts, mergeable: !a.upToDate && !conflicts.length });
+      }
+    }
+
+    // --- Knife a line: merge one line into another line (not the main line) without a pull request
+    if (action === 'knife' && method === 'POST') {
+      need();
+      asWriter();
+      await rate(D, 'knife:' + user.id, 60, 3600);
+      const b = await readJson(req, 4000);
+      const src = await resolveSource(b);
+      if (src.id !== repo.id && src.owner_id !== user.id && !src.isWriter) bad('You can only knife from a repo you can write to!', 403);
+      const sourceLine = String(b.source || ''), into = String(b.target || '');
+      if (!validLine(sourceLine) || !validLine(into)) bad('Pick the two lines!');
+      if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line!');
+      if (src.id === repo.id && sourceLine === into) bad('Pick two different lines!');
+      if (!(await lineHead(D, repo.id, into))) bad('That target line does not exist yet!');
+      const message = cleanLine(b.message, 200) || 'Knife "' + sourceLine + '" into "' + into + '"';
+      const r = await mergeLines(D, repo, src, sourceLine, into, user, { message, resolutions: b.resolutions });
+      if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each!', conflicts: r.conflicts }, 409);
+      await closeIssuesFrom(D, repo.id, [message]);
+      return json({ merged: r.newHead, fastForward: r.fastForward, into });
+    }
+
+    // --- Whisk: combine several pull requests into one new pull request
+    if (action === 'whisk') {
+      if (seg[4] === 'blob' && seg[5] && method === 'GET') {
+        if (!/^[a-f0-9]{64}$/.test(seg[5])) bad('Bad fingerprint!');
+        const nums = String(url.searchParams.get('prs') || '').split(',').map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x)).slice(0, 10);
+        const ids = [repo.id];
+        if (nums.length) (await D.all(`SELECT DISTINCT source_repo_id FROM prs WHERE repo_id=? AND number IN (${nums.map(() => '?').join(',')})`, repo.id, ...nums)).forEach((r) => ids.push(r.source_repo_id));
+        const bl = await D.first(`SELECT b.enc, b.content, b.size FROM blobs b JOIN repo_blobs rb ON rb.hash=b.hash WHERE b.hash=? AND rb.repo_id IN (${ids.map(() => '?').join(',')}) LIMIT 1`, seg[5], ...ids);
+        if (!bl) bad('We could not find that file!', 404);
+        return json(bl);
+      }
+      if ((seg[4] === 'preview' || !seg[4]) && method === 'POST') {
+        need();
+        asWriter();
+        await rate(D, 'whisk:' + user.id, seg[4] ? 120 : 30, 3600);
+        const b = await readJson(req, 8000);
+        const variation = String(b.variation || 'fold');
+        if (!WHISK_VARIATIONS[variation]) bad('Pick one of the whisk variations!');
+        const order = [...new Set((Array.isArray(b.prs) ? b.prs : []).map((n) => parseInt(n, 10)))].filter((n) => Number.isInteger(n));
+        if (order.length < 2) bad('Pick at least two pull requests to whisk!');
+        if (order.length > 10) bad('A whisk can mix up to 10 pull requests!');
+        const target = String(b.target || (await repoSettingsOf(D, repo.id)).defaultLine);
+        if (!validLine(target)) bad('Bad line name!');
+        const rows = await D.all(`SELECT p.*, u.username AS author FROM prs p JOIN users u ON u.id=p.user_id WHERE p.repo_id=? AND p.number IN (${order.map(() => '?').join(',')})`, repo.id, ...order);
+        const byNum = new Map(rows.map((r) => [r.number, r]));
+        const prs = order.map((n) => byNum.get(n));
+        if (prs.some((x) => !x)) bad('We could not find one of those pull requests!', 404);
+        if (prs.some((x) => x.state !== 'open')) bad('Only open pull requests can be whisked!');
+        if (await D.first(`SELECT 1 AS x FROM whisks WHERE pr_id IN (${prs.map(() => '?').join(',')})`, ...prs.map((x) => x.id))) bad('A whisked pull request cannot be whisked again!');
+        const plan = await planWhisk(D, repo, prs, variation, target, user);
+        if (seg[4] === 'preview') {
+          if (!plan.ok) return json({ ok: false, error: plan.error, conflicts: plan.conflicts || {}, skipped: plan.skipped || [] });
+          return json({ ok: true, variation, label: WHISK_VARIATIONS[variation], target, saves: plan.steps.length, included: plan.included, skipped: plan.skipped, files: plan.files });
         }
-        let newHead = a.S;
-        if (!a.fastForward) {
-          const merged = mergeTrees(await treeAt(D, repo.id, a.base), await treeAt(D, repo.id, a.T), await treeAt(D, srcRow.id, a.S), b.resolutions || {});
-          if (merged.conflicts.length) return json({ error: 'Some files changed on both sides. Choose which version to keep for each!', conflicts: merged.conflicts }, 409);
-          const message = cleanLine(b.message, 200) || 'Merge pull request #' + pr.number + ': ' + pr.title;
-          const save = { parent: a.T, message, author: user.username, time: Date.now(), tree: merged.tree };
-          save.id = await sha256(canonSave(save));
-          await D.run('INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) VALUES(?,?,?,?,?,?,?)', repo.id, save.id, a.T, message, user.username, save.time, JSON.stringify(merged.tree));
-          newHead = save.id;
-        }
-        await moveLine(D, repo.id, pr.target_line, a.T, newHead);
-        await D.run("UPDATE prs SET state='merged', merged_save=?, merged_by=?, updated=? WHERE id=?", newHead, user.id, Date.now(), pr.id);
-        await closeIssuesFrom(D, repo.id, [pr.title, pr.body]);
-        await notify(D, [pr.user_id], user.id, 'pr_merged', repo.id, 'pr:' + pr.number, pr.title);
-        return json({ merged: newHead, fastForward: a.fastForward });
+        if (!plan.ok) bad(plan.error);
+        const made = await createWhisk(D, repo, user, plan, prs, variation, target, b.title, b.body);
+        return json({ number: made.number, line: made.line, included: plan.included.length, skipped: plan.skipped.length });
       }
     }
 

@@ -1773,7 +1773,10 @@ export default {
     const url = new URL(req.url);
     try {
       await ensureSchema(env);
-      return await route(req, env, url);
+      const res = await route(req, env, url);
+      // anyone's web page may READ public repo data (for example Suave's sound.mint); no cookies are sent cross-site, so private repos stay private
+      if (req.method === 'GET' && url.pathname.startsWith('/api/r/')) { const h = new Headers(res.headers); h.set('access-control-allow-origin', '*'); return new Response(res.body, { status: res.status, headers: h }); }
+      return res;
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);

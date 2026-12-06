@@ -532,14 +532,16 @@ const commands = {
   async create(args) {
     const f = flagsOf(args);
     const name = f._[0];
-    if (!name) die('usage: mint create <name> [--private] [--description "..."] [--license MIT]');
+    if (!name) die('usage: mint create <name> --license CC0-1.0|Unlicense [--private] [--description "..."]   (a license is required: every Mintcode repo is public domain)');
+    const licId = ['CC0-1.0', 'Unlicense'].find((l) => l.toLowerCase() === String(f.license || '').toLowerCase());
+    if (!licId) die('a license is required: add  --license CC0-1.0  or  --license Unlicense');
     const r = rc();
     if (!r.token) die('log in first: mint login <token>');
     const site = (r.site || DEFAULT_SITE).replace(/\/$/, '');
-    const made = await api(site, '/repos', { method: 'POST', body: { name, description: f.description || '', private: !!f.private } });
+    const made = await api(site, '/repos', { method: 'POST', body: { name, description: f.description || '', private: !!f.private, license: licId } });
     say('Made ' + made.owner + '/' + made.name + ' on the website!');
-    if (f.license) {
-      const lic = (await licenseList(site)).find((l) => l.id.toLowerCase() === f.license.toLowerCase());
+    {
+      const lic = (await licenseList(site)).find((l) => l.id.toLowerCase() === licId.toLowerCase());
       if (!lic) say('There is no license called "' + f.license + '". Run "mint license" to see the list!');
       else if (fs.existsSync(path.join(process.cwd(), lic.file))) say(lic.file + ' is already here, so I left it alone!');
       else { fs.writeFileSync(path.join(process.cwd(), lic.file), fillLicense(lic, String(new Date().getFullYear()), f.name || r.username || made.owner)); say('Wrote ' + lic.file + ' (' + lic.name + ')!'); }

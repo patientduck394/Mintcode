@@ -70,9 +70,9 @@
   const copy = async (text) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast('Copied!');
+      toast('Copied.');
     } catch (e) {
-      toast('Select it and copy it by hand!');
+      toast('Select it and copy it by hand.');
     }
   };
   const errBox = () => h('div', { class: 'err', role: 'alert' });
@@ -135,9 +135,9 @@
       const blob = await avatarBlob(f);
       const res = await fetch('/api/me/avatar', { method: 'POST', body: blob, headers: { 'content-type': 'application/octet-stream' }, credentials: 'same-origin' });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || 'That did not work!');
+      if (!res.ok) throw new Error(d.error || 'That did not work.');
       avatarBust[me.username] = Date.now();
-      toast('Profile picture saved!');
+      toast('Profile picture saved.');
       drawNav();
       if (after) after();
     }) });
@@ -180,7 +180,7 @@
         h('a', { href: '/settings', 'data-link': true }, 'Settings'),
         h('a', { href: '/' + me.username, 'data-link': true, title: 'Your profile' }, avatar(me.username))
       );
-    } else nav.append(h('a', { href: '/login', 'data-link': true }, 'Sign in'), h('a', { class: 'hbtn', href: '/register', 'data-link': true }, 'Sign up'));
+    } else nav.append(h('a', { href: '/login', 'data-link': true }, 'Sign in'), h('a', { class: 'hbtn', href: '/register', 'data-link': true }, 'Get started'));
   }
 
   // ---------- pieces used by several pages ----------
@@ -228,7 +228,7 @@
     const href = (n) => (n.kind === 'follow' ? '/' + n.actor : n.owner ? '/' + n.owner + '/' + n.repo + (n.ref.startsWith('pr:') ? '/pulls/' : '/issues/') + n.ref.split(':')[1] : '/');
     show(h('div', { class: 'formpage wide' }, h('h1', null, 'Notifications'),
       h('div', { class: 'box' }, r.items.length ? r.items.map((n) => h('a', { class: 'row note' + (n.read ? '' : ' unread'), href: href(n), 'data-link': true },
-        avatar(n.actor), h('div', { class: 'markinfo' }, h('div', null, h('b', null, n.actor), ' ' + (NOTE_TEXT[n.kind] || 'did something') + (n.title ? ' ' : ''), n.title ? h('b', null, n.title) : null), h('div', { class: 'muted small' }, (n.owner ? n.owner + '/' + n.repo + ' ' + (n.ref ? '#' + n.ref.split(':')[1] + ' ' : '') : '') + '· ' + ago(n.created))))) : h('div', { class: 'empty' }, 'All caught up! New issues, pull requests, mentions and followers show up here.'))));
+        avatar(n.actor), h('div', { class: 'markinfo' }, h('div', null, h('b', null, n.actor), ' ' + (NOTE_TEXT[n.kind] || 'did something') + (n.title ? ' ' : ''), n.title ? h('b', null, n.title) : null), h('div', { class: 'muted small' }, (n.owner ? n.owner + '/' + n.repo + ' ' + (n.ref ? '#' + n.ref.split(':')[1] + ' ' : '') : '') + '· ' + ago(n.created))))) : h('div', { class: 'empty' }, 'All caught up. New issues, pull requests, mentions and followers show up here.'))));
     if (me.unread) { await api('/notifications/read', { method: 'POST' }).catch(() => {}); me.unread = 0; drawNav(); }
   }
   // ---------- licenses: the templates come from /licenses.json, loaded only when needed ----------
@@ -275,7 +275,7 @@
     const box = h('div', { class: 'modal', role: 'dialog', 'aria-label': 'License templates', onclick: (e) => { if (e.target === box) box.remove(); } },
       h('div', { class: 'sheet' }, h('div', { class: 'row' }, h('h2', null, 'License templates'), h('button', { class: 'btn small', type: 'button', onclick: () => box.remove() }, 'Close')),
         h('div', { class: 'licgrid' }, listBox, h('div', null, summary, h('div', { class: 'row2' }, h('label', { class: 'small' }, 'Year ', year, ' Name ', holder)), preview, h('p', null, useBtn))),
-        h('p', { class: 'muted small' }, 'Not sure which one? MIT is a good simple pick. These are the standard texts, but this is not legal advice!')));
+        h('p', { class: 'muted small' }, 'Not sure which one? MIT is a good simple pick. These are the standard texts, but this is not legal advice.')));
     document.body.append(box);
     draw();
   }
@@ -331,7 +331,7 @@
     toast('Packing the files...');
     const { save } = await api('/r/' + enc(owner) + '/' + enc(name) + '/saves/' + saveId);
     const paths = Object.keys(save.tree);
-    if (paths.length > 400) throw new Error('That is more than 400 files. Use the mint tool to get big repos!');
+    if (paths.length > 400) throw new Error('That is more than 400 files. Use the mint tool to get big repos.');
     const entries = [];
     let total = 0;
     let i = 0;
@@ -341,7 +341,7 @@
         const b = await api('/r/' + enc(owner) + '/' + enc(name) + '/blob/' + save.tree[p]);
         const bytes = blobBytes(b);
         total += bytes.length;
-        if (total > 30 * 1048576) throw new Error('That is over 30 MB. Use the mint tool to get it!');
+        if (total > 30 * 1048576) throw new Error('That is over 30 MB. Use the mint tool to get it.');
         entries.push({ name: name + '/' + p, bytes });
       }
     };
@@ -349,7 +349,7 @@
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const blob = makeZip(entries);
     saveBytes(name + (label ? '-' + label : '') + '.zip', blob, 'application/zip');
-    toast('Done!');
+    toast('Done.');
   }
 
   // ---------- real line-by-line differences: one viewer for saves, pull requests and whisks ----------
@@ -393,6 +393,7 @@
   }
   const cellText = (it) => (it.marks ? [it.marks[0], it.marks[1] ? h('mark', { class: it.k === 'del' ? 'wd-del' : 'wd-add' }, it.marks[1]) : null, it.marks[2]] : it.text === '' ? ' ' : it.text);
   // mode 'unified' = one column, 'split' = old on the left and new on the right
+  const ln = (v) => (v === '' || v == null ? '' : String(v).padStart(2, '0'));   // line numbers read 01, 02, 03...
   function diffView(ops, mode) {
     const keep = new Array(ops.length).fill(false);
     ops.forEach((o, i) => { if (o[0] !== '=') for (let k = Math.max(0, i - 3); k <= Math.min(ops.length - 1, i + 3); k++) keep[k] = true; });
@@ -423,18 +424,18 @@
     const rows = [];
     if (mode === 'split') {
       blocks.forEach((b) => {
-        if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, c.a), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text), h('td', { class: 'n' }, c.b), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
+        if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, ln(c.a)), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text), h('td', { class: 'n' }, ln(c.b)), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
         const n = Math.max(b.dels.length, b.adds.length);
         for (let k = 0; k < n; k++) {
           const d = b.dels[k], a = b.adds[k];
-          rows.push(h('tr', null, h('td', { class: 'n' + (d ? ' ddel' : '') }, d ? d.a : ''), h('td', { class: 'tx' + (d ? ' ddel' : ' dnone') }, d ? cellText(d) : ''), h('td', { class: 'n' + (a ? ' dadd' : '') }, a ? a.b : ''), h('td', { class: 'tx' + (a ? ' dadd' : ' dnone') }, a ? cellText(a) : '')));
+          rows.push(h('tr', null, h('td', { class: 'n' + (d ? ' ddel' : '') }, d ? ln(d.a) : ''), h('td', { class: 'tx' + (d ? ' ddel' : ' dnone') }, d ? cellText(d) : ''), h('td', { class: 'n' + (a ? ' dadd' : '') }, a ? ln(a.b) : ''), h('td', { class: 'tx' + (a ? ' dadd' : ' dnone') }, a ? cellText(a) : '')));
         }
       });
       return h('div', { class: 'code diff split' }, h('table', null, rows));
     }
     blocks.forEach((b) => {
-      if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, c.a), h('td', { class: 'n' }, c.b), h('td', { class: 'sg' }, ''), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
-      [...b.dels, ...b.adds].forEach((c) => rows.push(h('tr', { class: 'd' + c.k }, h('td', { class: 'n' }, c.a), h('td', { class: 'n' }, c.b), h('td', { class: 'sg' }, c.k === 'add' ? '+' : '-'), h('td', { class: 'tx' }, cellText(c)))));
+      if (b.ctx) { const c = b.ctx; rows.push(c.k === 'skip' ? skipRow(c.n, 4) : h('tr', { class: 'dctx' }, h('td', { class: 'n' }, ln(c.a)), h('td', { class: 'n' }, ln(c.b)), h('td', { class: 'sg' }, ''), h('td', { class: 'tx' }, c.text === '' ? ' ' : c.text))); return; }
+      [...b.dels, ...b.adds].forEach((c) => rows.push(h('tr', { class: 'd' + c.k }, h('td', { class: 'n' }, ln(c.a)), h('td', { class: 'n' }, ln(c.b)), h('td', { class: 'sg' }, c.k === 'add' ? '+' : '-'), h('td', { class: 'tx' }, cellText(c)))));
     });
     return h('div', { class: 'code diff' }, h('table', null, rows));
   }
@@ -468,8 +469,8 @@
           if (a === null || b === null) e.note = 'This is a binary file, so there is no line comparison.';
           else {
             const la = linesOf(a), lb = linesOf(b);
-            if (la.length > 3000 || lb.length > 3000) e.note = 'This file is too long to compare here. Use "mint diff" on your computer!';
-            else { e.ops = diffLines(la, lb); if (!e.ops) e.note = 'Too many changes to show here!'; }
+            if (la.length > 3000 || lb.length > 3000) e.note = 'This file is too long to compare here. Use "mint diff" on your computer.';
+            else { e.ops = diffLines(la, lb); if (!e.ops) e.note = 'Too many changes to show here.'; }
           }
         } catch (err) { e.note = err.message; }
         if (e.ops) { const add = e.ops.filter((x) => x[0] === '+').length, del = e.ops.filter((x) => x[0] === '-').length; e.add = add; e.del = del; e.stat.textContent = '+' + add + ' −' + del; }
@@ -503,7 +504,7 @@
         h('span', { class: 'fview' }, bU, bS),
         h('button', { class: 'btn small', type: 'button', onclick: () => toggleAll(true) }, 'Open all'), h('button', { class: 'btn small', type: 'button', onclick: () => toggleAll(false) }, 'Close all')),
       list, shown.map((e) => e.d),
-      files.length > shown.length ? h('div', { class: 'pad16 muted small' }, '...and ' + (files.length - shown.length) + ' more files. Use "mint diff" on your computer to see them all!') : null);
+      files.length > shown.length ? h('div', { class: 'pad16 muted small' }, '...and ' + (files.length - shown.length) + ' more files. Use "mint diff" on your computer to see them all.') : null);
     // open the first few files, and count the changes in every file in the background
     shown.slice(0, files.length <= 3 ? 3 : 2).forEach((e) => { e.d.open = true; });
     (async () => {
@@ -529,6 +530,15 @@
 
 
   // ---------- pages ----------
+  // "Build, review, and ship": a real diff, drawn by the same code the review pages use
+  function reviewShowcase() {
+    const before = ['import { backoff } from "./backoff.js";', '', 'export class Lattice {', '  constructor({ workers = 2 } = {}) {', '    this.workers = workers;', '    this.queue = [];', '  }', '', '  async run(job) {', '    try { await job.fn(); }', '    catch (err) { this.queue.push(job); }', '  }', '}'];
+    const after = ['import { backoff } from "./backoff.js";', '', 'export class Lattice {', '  constructor({ workers = 2, retries = 3 } = {}) {', '    this.workers = workers;', '    this.retries = retries;', '    this.queue = [];', '  }', '', '  async run(job) {', '    try { await job.fn(); }', '    catch (err) { await this.retry(job, err); }', '  }', '}'];
+    return h('section', { class: 'review' }, h('div', { class: 'wrap' },
+      h('div', { class: 'rhead' }, h('h2', null, 'Build, review, and ship'),
+        h('div', null, h('p', null, 'Review every change with clear diffs, full context and fewer round trips. Keep pull requests moving without giving up quality.'), h('a', { class: 'learn', href: '/docs', 'data-link': true }, 'Learn more →'))),
+      h('div', { class: 'rcard' }, h('div', { class: 'rbar' }, icon('file'), h('span', { class: 'dpath' }, 'src/lattice.js'), h('span', { class: 'rmode' }, 'Split', h('i', { class: 'chev' }))), diffView(diffLines(before, after), 'split'))));
+  }
   async function home() {
     setTitle('');
     const search = q().get('q') || '';
@@ -543,12 +553,12 @@
     const mineProblem = mineR.status === 'rejected' ? h('p', { class: 'muted small' }, 'Your own repos could not be loaded right now (' + mineR.reason.message + ').') : null;
     const feat = !search && !topic ? await api('/featured').catch(() => ({ repos: [] })) : { repos: [] };
     const featRow = feat.repos.length ? h('div', { class: 'featbox' }, h('h3', null, 'Featured'), h('div', { class: 'rlist' }, feat.repos.map((r) => repoItem(r)))) : null;
-    const exList = ex.repos.length ? h('div', { class: 'rlist' }, ex.repos.map((r) => repoItem(r))) : h('div', { class: 'empty' }, search ? 'Nothing matched that search!' : 'No public repos yet. Be the first!');
+    const exList = ex.repos.length ? h('div', { class: 'rlist' }, ex.repos.map((r) => repoItem(r))) : h('div', { class: 'empty' }, search ? 'Nothing matched that search.' : 'No public repos yet. Be the first.');
     if (mine) {
       const list = h('div');
       const draw = (f) => {
         const items = mine.repos.filter((r) => r.name.toLowerCase().includes(f.toLowerCase()));
-        list.replaceChildren(...(items.length ? items.map((r) => h('a', { class: 'item', href: '/' + me.username + '/' + r.name, 'data-link': true }, icon(r.private ? 'lock' : 'repo', 'muted'), me.username + '/' + r.name)) : [h('p', { class: 'muted small' }, mine.repos.length ? 'No repos match!' : 'You have no repos yet.')]));
+        list.replaceChildren(...(items.length ? items.map((r) => h('a', { class: 'item', href: '/' + me.username + '/' + r.name, 'data-link': true }, icon(r.private ? 'lock' : 'repo', 'muted'), me.username + '/' + r.name)) : [h('p', { class: 'muted small' }, mine.repos.length ? 'No repos match.' : 'You have no repos yet.')]));
       };
       const find = h('input', { placeholder: 'Find a repo...', 'aria-label': 'Find a repo', oninput: () => draw(find.value) });
       draw('');
@@ -559,10 +569,22 @@
     }
     show(
       !me && !search ? h('section', { class: 'hero' }, h('div', { class: 'in' },
-        h('h1', null, 'Where your code lives, kept simple!'),
-        h('p', null, 'Mintcode keeps every version of your project safe with Mint, a friendly way to save your work. One command saves everything that changed, with no staging step and no scary words!'),
-        h('div', { class: 'row2' }, h('a', { class: 'btn primary', href: '/register', 'data-link': true }, 'Sign up for free'), h('a', { class: 'btn', href: '/docs', 'data-link': true }, 'How Mint works')))) : null,
-      h('div', { class: 'wrap' }, mineProblem, featRow, h('h2', null, topic ? 'Repos about "' + topic + '"' : search ? 'Results for "' + search + '"' : 'Explore repos'), topicRow, exList));
+        h('h1', null, 'A code forge built for the agentic era'),
+        h('p', null, 'Mintcode is the cloud platform where teams and AI agents host repositories, review changes and ship software together. Every change is versioned with Mint, a simple and scriptable version control system, on globally distributed infrastructure.'),
+        h('div', { class: 'row2' }, h('a', { class: 'btn primary', href: '/register', 'data-link': true }, 'Get started'), h('a', { class: 'btn', href: '/docs', 'data-link': true }, 'Read the documentation')))) : null,
+      !me && !search ? reviewShowcase() : null,
+      !me && !search ? h('section', { class: 'platform' }, h('div', { class: 'wrap' },
+        h('h2', { class: 'ptitle' }, 'One platform for the whole software lifecycle'),
+        h('p', { class: 'psub' }, 'From the first commit to production, Mintcode gives people and automated agents a shared, secure place to build.'),
+        h('div', { class: 'pgrid' }, [
+          ['repo', 'Repositories', 'Host public and private repositories with lines, file history, blame and code search, all in one place.'],
+          ['pr', 'Pull requests and review', 'Propose changes from a fork or a line, review them with comments and reactions, and merge with guided conflict resolution.'],
+          ['code', 'Built for agents and automation', 'A scriptable command line tool, access tokens and a plain JSON API let people and agents work in the same repository.'],
+          ['lock', 'Secure by design', 'Private repositories, collaborator roles, hashed credentials, a strict content security policy and an audit log for administrators.'],
+          ['insights', 'Cloud-native infrastructure', 'Runs on Cloudflare Workers and D1, close to your users, with no servers to provision or manage.'],
+          ['archive', 'Open and portable', 'Download any repository as a ZIP, work offline with the Mint tool, and use any project as a template or a fork.'],
+        ].map(([ic, t, d]) => h('div', { class: 'pcard' }, h('div', { class: 'pic' }, icon(ic)), h('h3', null, t), h('p', null, d)))))) : null,
+      h('div', { class: 'wrap' }, mineProblem, featRow, h('h2', null, topic ? 'Repositories about "' + topic + '"' : search ? 'Results for "' + search + '"' : 'Explore repositories'), topicRow, exList));
   }
 
   function authPage(mode) {
@@ -578,7 +600,7 @@
         me = r.user;
         drawNav();
         go('/', true);
-        toast(mode === 'login' ? 'Welcome back!' : 'Welcome to Mintcode!');
+        toast(mode === 'login' ? 'Welcome back.' : 'Welcome to Mintcode.');
       }) },
         h('label', { for: 'u', class: 'first' }, 'Username'), user,
         h('label', { for: 'p' }, mode === 'login' ? 'Password' : 'Password (8 or more characters)'), pw,
@@ -598,38 +620,36 @@
     const priv = h('input', { type: 'radio', name: 'vis', id: 'v2' });
     const readme = h('input', { type: 'checkbox', id: 'rd', checked: true });
     const readmeKd = h('input', { type: 'checkbox', id: 'rk', checked: true });
-    const licSel = h('select', { id: 'lic', 'aria-label': 'License' }, h('option', { value: '' }, 'None (you can add one later)'));
-    const licHint = h('p', { class: 'muted small' }, 'A license tells people what they may do with your code. Without one, nobody may use it!');
+    const licSel = h('select', { id: 'lic', 'aria-label': 'License', required: true }, h('option', { value: '' }, 'Choose a license (required)'));
+    const licHint = h('p', { class: 'muted small' }, 'Every Mintcode repo is public domain: pick CC0 1.0 or the Unlicense. We add the LICENSE file for you.');
     let lics = [];
     loadLicenses().then((l) => {
       lics = l;
-      let kind = '';
-      let grp = null;
-      l.forEach((x) => { if (x.kind !== kind) { kind = x.kind; grp = h('optgroup', { label: kind }); licSel.append(grp); } grp.append(h('option', { value: x.id }, x.name)); });
-      licSel.value = 'MIT';
-      licSel.dispatchEvent(new Event('change'));
+      lics = l.filter((x) => x.id === 'CC0-1.0' || x.id === 'Unlicense');
+      lics.forEach((x) => licSel.append(h('option', { value: x.id }, x.name)));
     }).catch(() => {});
-    licSel.addEventListener('change', () => { const x = lics.find((y) => y.id === licSel.value); licHint.textContent = x ? x.summary : 'A license tells people what they may do with your code. Without one, nobody may use it!'; });
+    licSel.addEventListener('change', () => { const x = lics.find((y) => y.id === licSel.value); licHint.textContent = x ? x.summary : 'Every Mintcode repo is public domain: pick CC0 1.0 or the Unlicense. We add the LICENSE file for you.'; });
     show(h('form', { class: 'formpage', onsubmit: guard(err, async () => {
-      const r = await api('/repos', { method: 'POST', body: { name: name.value, description: desc.value, private: priv.checked } });
-      const first = [];
       const chosen = lics.find((x) => x.id === licSel.value);
+      if (!chosen) throw new Error('Pick a license first: CC0 1.0 or the Unlicense.');
+      const r = await api('/repos', { method: 'POST', body: { name: name.value, description: desc.value, private: priv.checked, license: chosen.id } });
+      const first = [];
       if (chosen) first.push({ path: chosen.file, content: fillLicense(chosen, String(new Date().getFullYear()), me.username) });
-      if (readme.checked) first.push({ path: readmeKd.checked ? 'README.kd' : 'README.md', content: '# ' + r.name + '\n\n' + (desc.value || 'A new Mint repo!') + '\n' });
+      if (readme.checked) first.push({ path: readmeKd.checked ? 'README.kd' : 'README.md', content: '# ' + r.name + '\n\n' + (desc.value || 'A new Mint repo.') + '\n' });
       if (first.length) await api('/r/' + enc(r.owner) + '/' + enc(r.name) + '/edit', { method: 'POST', body: { files: first, message: 'Start the repo' } });
       go('/' + r.owner + '/' + r.name);
     }) },
       h('h1', null, 'Create a new repo'),
-      h('p', { class: 'intro' }, 'A repo holds your project\'s files and every save you make. It starts on the line "main"!'),
+      h('p', { class: 'intro' }, 'A repo holds your project\'s files and every save you make. It starts on the line "main".'),
       h('label', { for: 'n' }, 'Repo name'), name,
       h('label', { for: 'd' }, 'Description (optional)'), desc,
       h('label', { for: 'lic' }, 'License'), licSel, licHint,
       h('div', { class: 'pad' }),
-      h('label', { class: 'opt', for: 'v1' }, pub, icon('repo'), h('span', null, h('b', null, 'Public'), h('span', { class: 'muted' }, 'Anyone can see this repo. Only you and your collaborators can send saves to it!'))),
-      h('label', { class: 'opt', for: 'v2' }, priv, icon('lock'), h('span', null, h('b', null, 'Private'), h('span', { class: 'muted' }, 'Only you and your collaborators can see this repo!'))),
+      h('label', { class: 'opt', for: 'v1' }, pub, icon('repo'), h('span', null, h('b', null, 'Public'), h('span', { class: 'muted' }, 'Anyone can see this repo. Only you and your collaborators can send saves to it.'))),
+      h('label', { class: 'opt', for: 'v2' }, priv, icon('lock'), h('span', null, h('b', null, 'Private'), h('span', { class: 'muted' }, 'Only you and your collaborators can see this repo.'))),
       h('hr', { class: 'rule' }),
-      h('label', { class: 'check', for: 'rd' }, readme, h('span', null, h('b', null, 'Add a README'), h('span', { class: 'muted' }, 'A place to tell people what your project is!'))),
-      h('label', { class: 'check', for: 'rk' }, readmeKd, h('span', null, h('b', null, 'Write the README in Keydown'), h('span', { class: 'muted' }, 'Makes README.kd, which shows chips, quotes and more. Untick it for a plain README.md!'))),
+      h('label', { class: 'check', for: 'rd' }, readme, h('span', null, h('b', null, 'Add a README'), h('span', { class: 'muted' }, 'A place to tell people what your project is.'))),
+      h('label', { class: 'check', for: 'rk' }, readmeKd, h('span', null, h('b', null, 'Write the README in Keydown'), h('span', { class: 'muted' }, 'Makes README.kd, which shows chips, quotes and more. Untick it for a plain README.md.'))),
       err,
       h('p', null, h('button', { class: 'btn primary', type: 'submit' }, 'Create repo'))));
     name.focus();
@@ -645,31 +665,31 @@
     const loc = h('input', { id: 'ploc', value: prof.user.location || '', maxlength: 60, autocomplete: 'off' });
     const pinned = new Set(prof.pinned.map((p) => p.name));
     const pickRepos = prof.repos.filter((r) => !r.private);
-    const pinBox = h('div', null, pickRepos.length ? pickRepos.map((r) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: pinned.has(r.name), onchange: (e) => { if (e.target.checked) { if (pinned.size >= 6) { e.target.checked = false; return toast('You can pin up to 6 repos!'); } pinned.add(r.name); } else pinned.delete(r.name); } }), ' ' + r.name)) : h('p', { class: 'muted small' }, 'Make a public repo first, then pin it here!'));
+    const pinBox = h('div', null, pickRepos.length ? pickRepos.map((r) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: pinned.has(r.name), onchange: (e) => { if (e.target.checked) { if (pinned.size >= 6) { e.target.checked = false; return toast('You can pin up to 6 repos.'); } pinned.add(r.name); } else pinned.delete(r.name); } }), ' ' + r.name)) : h('p', { class: 'muted small' }, 'Make a public repo first, then pin it here.'));
     const nameIn = h('input', { id: 'tn', maxlength: 40, placeholder: 'my laptop' });
     const list = box(h('div', { class: 'hd' }, h('b', null, 'Your tokens')), tokens.length ? tokens.map((t) =>
       h('div', { class: 'row' }, h('b', null, t.name || 'token'), h('span', { class: 'muted small' }, 'made ' + ago(t.created)),
-        h('button', { class: 'btn danger small', style: null, onclick: guard(err, async () => { await api('/tokens/' + t.id, { method: 'DELETE' }); settings(); }) }, 'Delete'))) : h('div', { class: 'empty' }, 'No tokens yet!'));
+        h('button', { class: 'btn danger small', style: null, onclick: guard(err, async () => { await api('/tokens/' + t.id, { method: 'DELETE' }); settings(); }) }, 'Delete'))) : h('div', { class: 'empty' }, 'No tokens yet.'));
     show(h('div', { class: 'formpage wide' },
       h('h1', null, 'Settings'),
       h('p', { class: 'intro' }, 'Signed in as ', h('b', null, me.username), '. ', h('button', { class: 'btn small', onclick: async () => { await api('/logout', { method: 'POST' }); me = null; drawNav(); go('/'); } }, 'Sign out')),
       h('h2', null, 'Your profile'),
       h('div', { class: 'avrow' }, avatar(me.username, 'big'), h('div', null, h('button', { class: 'btn small', type: 'button', onclick: () => pickPicture(() => settings()) }, 'Change picture'), ' ',
-        h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/me/avatar', { method: 'DELETE' }); avatarBust[me.username] = Date.now(); toast('Picture removed!'); drawNav(); settings(); }) }, 'Remove'),
-        h('div', { class: 'muted small' }, 'It is cropped to a square. Without one, you get a colored circle with your first letter!'))),
+        h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/me/avatar', { method: 'DELETE' }); avatarBust[me.username] = Date.now(); toast('Picture removed.'); drawNav(); settings(); }) }, 'Remove'),
+        h('div', { class: 'muted small' }, 'It is cropped to a square. Without one, you get a colored circle with your first letter.'))),
       h('label', { for: 'pbio' }, 'Bio'), bio, h('label', { for: 'pweb' }, 'Website'), web, h('label', { for: 'ploc' }, 'Location'), loc,
       h('label', null, 'Pinned repos (shown at the top of your profile, up to 6)'), pinBox,
-      h('p', { class: 'muted small' }, 'Tip: a public repo named exactly like you (' + me.username + '/' + me.username + ') shows its README on your profile!'),
-      h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/me/profile', { method: 'PATCH', body: { bio: bio.value, website: web.value, location: loc.value } }); await api('/me/pins', { method: 'PUT', body: { repos: [...pinned] } }); toast('Saved!'); }) }, 'Save profile')),
+      h('p', { class: 'muted small' }, 'Tip: a public repo named exactly like you (' + me.username + '/' + me.username + ') shows its README on your profile.'),
+      h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/me/profile', { method: 'PATCH', body: { bio: bio.value, website: web.value, location: loc.value } }); await api('/me/pins', { method: 'PUT', body: { repos: [...pinned] } }); toast('Saved.'); }) }, 'Save profile')),
       h('h2', null, 'How Mintcode looks'),
       h('label', { for: 'thm' }, 'Theme'),
       h('select', { id: 'thm', onchange: (e) => setTheme(e.target.value) }, [['auto', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: (themeStore.get() || 'auto') === v }, l))),
       h('h2', null, 'Tokens for the mint tool'),
-      h('p', { class: 'muted' }, 'A token lets the mint tool on your computer send saves as you. Treat it like a password!'),
+      h('p', { class: 'muted' }, 'A token lets the mint tool on your computer send saves as you. Treat it like a password.'),
       h('label', { for: 'tn' }, 'Name for the new token'), nameIn,
       h('p', null, h('button', { class: 'btn primary', onclick: guard(err, async () => {
         const r = await api('/tokens', { method: 'POST', body: { name: nameIn.value || 'my computer' } });
-        shown.replaceChildren(h('div', { class: 'tokenbox' }, h('p', null, 'Copy this now. It is only shown once!'), h('code', null, 'mint login ' + r.token)), h('button', { class: 'btn small', onclick: () => copy('mint login ' + r.token) }, 'Copy the command'));
+        shown.replaceChildren(h('div', { class: 'tokenbox' }, h('p', null, 'Copy this now. It is only shown once.'), h('code', null, 'mint login ' + r.token)), h('button', { class: 'btn small', onclick: () => copy('mint login ' + r.token) }, 'Copy the command'));
         nameIn.value = '';
       }) }, 'Make a token')),
       shown, err, h('div', { class: 'pad' }), list));
@@ -687,10 +707,10 @@
   };
   async function pinsDialog(repos, pinned, onSave) {
     const chosen = new Set(pinned);
-    const list = h('div', { class: 'liclist pinlist' }, repos.length ? repos.map((r) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: chosen.has(r.name), onchange: (e) => { if (e.target.checked) { if (chosen.size >= 6) { e.target.checked = false; return toast('You can pin up to 6 repos!'); } chosen.add(r.name); } else chosen.delete(r.name); } }), ' ' + r.name)) : h('p', { class: 'muted' }, 'Make a public repo first, then pin it here!'));
+    const list = h('div', { class: 'liclist pinlist' }, repos.length ? repos.map((r) => h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: chosen.has(r.name), onchange: (e) => { if (e.target.checked) { if (chosen.size >= 6) { e.target.checked = false; return toast('You can pin up to 6 repos.'); } chosen.add(r.name); } else chosen.delete(r.name); } }), ' ' + r.name)) : h('p', { class: 'muted' }, 'Make a public repo first, then pin it here.'));
     const box2 = h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Choose your pinned repos', onclick: (e) => { if (e.target === box2) box2.remove(); } },
       h('div', { class: 'sheet small' }, h('div', { class: 'row' }, h('h2', null, 'Pinned repos'), h('button', { class: 'btn small', type: 'button', onclick: () => box2.remove() }, 'Close')), h('p', { class: 'muted' }, 'Pick up to 6 public repos to show at the top of your profile.'), list,
-        h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { await api('/me/pins', { method: 'PUT', body: { repos: [...chosen] } }); box2.remove(); toast('Saved!'); onSave(); }) }, 'Save pins'))));
+        h('p', null, h('button', { class: 'btn primary', type: 'button', onclick: safe(async () => { await api('/me/pins', { method: 'PUT', body: { repos: [...chosen] } }); box2.remove(); toast('Saved.'); onSave(); }) }, 'Save pins'))));
     document.body.append(box2);
   }
   // the grid: a square for every day of the last year, darker for busier days
@@ -726,10 +746,10 @@
       h('div', { class: 'clegend' }, h('span', { class: 'muted small' }, 'Less'), [0, 1, 2, 3, 4].map((l) => h('span', { class: 'cell l' + l })), h('span', { class: 'muted small' }, 'More')));
   }
   async function makeProfilePage() {
-    try { await api('/repos', { method: 'POST', body: { name: me.username, description: 'My profile page' } }); } catch (e) { if (e.status !== 409) throw e; }
+    try { await api('/repos', { method: 'POST', body: { name: me.username, description: 'My profile page', license: 'CC0-1.0' } }); } catch (e) { if (e.status !== 409) throw e; }
     const base = '/r/' + enc(me.username) + '/' + enc(me.username);
     await api(base + '/edit', { method: 'POST', body: { path: 'PROFILE.kd', content: "# Hi, I'm " + me.username + "!\n\nTell people about yourself here. This page is written in Keydown, so **bold**, *italics*, #G#chips# and > quotes all work!\n\n## What I'm making\n\n- Something fun\n- Something useful\n", message: 'Add my profile page' } });
-    toast('Profile page made! Now make it yours.');
+    toast('Profile page made. Now make it yours.');
     go('/' + me.username + '/' + me.username + '/edit?path=PROFILE.kd');
   }
 
@@ -740,7 +760,7 @@
     const mineP = me && me.username.toLowerCase() === u.username.toLowerCase();
     if (tab === 'followers' || tab === 'following') {
       const list = await api('/users/' + enc(u.username) + '/' + tab);
-      return show(h('div', { class: 'wrap' }, h('h2', null, link('/' + u.username, u.username), ' ', h('span', { class: 'muted' }, tab === 'followers' ? 'Followers' : 'Following')), list.users.length ? h('div', { class: 'box' }, list.users.map((x) => h('div', { class: 'row' }, avatar(x.username), h('div', { class: 'markinfo' }, h('b', null, link('/' + x.username, x.username)), x.bio ? h('div', { class: 'muted small' }, x.bio) : null)))) : h('div', { class: 'empty' }, 'Nobody here yet!')));
+      return show(h('div', { class: 'wrap' }, h('h2', null, link('/' + u.username, u.username), ' ', h('span', { class: 'muted' }, tab === 'followers' ? 'Followers' : 'Following')), list.users.length ? h('div', { class: 'box' }, list.users.map((x) => h('div', { class: 'row' }, avatar(x.username), h('div', { class: 'markinfo' }, h('b', null, link('/' + x.username, x.username)), x.bio ? h('div', { class: 'muted small' }, x.bio) : null)))) : h('div', { class: 'empty' }, 'Nobody here yet.')));
     }
     const fbtn = h('button', { class: 'btn' });
     const paintF = () => { fbtn.textContent = u.isFollowing ? 'Following' : 'Follow'; fbtn.className = 'btn' + (u.isFollowing ? '' : ' primary'); };
@@ -752,7 +772,7 @@
     const pageBox = h('div', { class: 'box readme', hidden: true }, h('div', { class: 'hd' }, icon('repo'), h('b', null, 'PROFILE.kd'), h('span', { class: 'grow' }), mineP ? h('a', { class: 'btn small', href: '/' + u.username + '/' + u.username + '/edit?path=PROFILE.kd', 'data-link': true }, 'Edit') : null));
     const pageBody = h('div');
     pageBox.append(pageBody);
-    const makeCard = mineP && !u.hasProfileRepo ? h('div', { class: 'box pad16 profilehint' }, h('b', null, 'Make your own profile page!'), h('p', { class: 'muted' }, 'A file called PROFILE.kd in a public repo named ', h('code', null, u.username + '/' + u.username), ' shows up right here, written in Keydown.'), h('button', { class: 'btn primary', type: 'button', onclick: safe(makeProfilePage) }, 'Make my profile page')) : null;
+    const makeCard = mineP && !u.hasProfileRepo ? h('div', { class: 'box pad16 profilehint' }, h('b', null, 'Make your own profile page.'), h('p', { class: 'muted' }, 'A file called PROFILE.kd in a public repo named ', h('code', null, u.username + '/' + u.username), ' shows up right here, written in Keydown.'), h('button', { class: 'btn primary', type: 'button', onclick: safe(makeProfilePage) }, 'Make my profile page')) : null;
     if (u.hasProfileRepo) {
       (async () => {
         const info = await api('/r/' + enc(u.username) + '/' + enc(u.username));
@@ -786,7 +806,7 @@
         u.location ? h('p', { class: 'small' }, '📍 ' + u.location) : null, u.website ? h('p', { class: 'small' }, h('a', { href: u.website, target: '_blank', rel: 'noopener noreferrer nofollow ugc' }, u.website.replace(/^https?:\/\//, ''))) : null,
         h('p', { class: 'muted small' }, 'Joined ' + when(u.created)), h('p', null, link('/' + u.username + '?tab=starred', icon('star'), ' Starred repos'))),
       h('section', null, makeCard, pageBox, pins, grid, h('div', { class: 'pad' }),
-        h('h2', null, 'Repos ', h('span', { class: 'badge' }, r.repos.length)), r.repos.length ? h('div', { class: 'rlist' }, r.repos.map((x) => repoItem(x, u.username))) : h('div', { class: 'empty' }, 'No public repos yet!')))));
+        h('h2', null, 'Repos ', h('span', { class: 'badge' }, r.repos.length)), r.repos.length ? h('div', { class: 'rlist' }, r.repos.map((x) => repoItem(x, u.username))) : h('div', { class: 'empty' }, 'No public repos yet.')))));
   }
 
   // ----- one repo
@@ -846,7 +866,7 @@
     const tabLink = (id, label, ic, href) => h('a', { href, 'data-link': true, class: tab === id ? 'on' : '' }, icon(ic), label);
     return h('div', { class: 'rtop' }, h('div', { class: 'in' },
       h('div', { class: 'rtitle' }, icon('repo'), link('/' + r.owner, r.owner), h('span', { class: 'sl' }, '/'), link(base, r.name), h('span', { class: 'badge' }, r.private ? 'Private' : 'Public'),
-        h('div', { class: 'acts' }, watchBtn, info.isOwner ? null : h('button', { class: 'btn small', type: 'button', title: 'Tell the admins about a problem with this repo', onclick: safe(async () => { if (!me) return go('/login'); const reason = prompt('What is wrong with this repo? (a few words)'); if (!reason) return; await api('/reports', { method: 'POST', body: { owner: r.owner, repo: r.name, reason } }); toast('Thank you! The admins will take a look!'); }) }, 'Report'), h('span', { class: 'btn-group' }, h('button', { class: 'btn small', type: 'button', title: 'Make your own copy', onclick: safe(() => forkRepo(info)) }, icon('fork'), ' Fork'), h('span', { class: 'btn small' }, String(info.forks || 0))), h('span', { class: 'btn-group' }, star, count))),
+        h('div', { class: 'acts' }, watchBtn, info.isOwner ? null : h('button', { class: 'btn small', type: 'button', title: 'Tell the admins about a problem with this repo', onclick: safe(async () => { if (!me) return go('/login'); const reason = prompt('What is wrong with this repo? (a few words)'); if (!reason) return; await api('/reports', { method: 'POST', body: { owner: r.owner, repo: r.name, reason } }); toast('Thank you. The admins will take a look.'); }) }, 'Report'), h('span', { class: 'btn-group' }, h('button', { class: 'btn small', type: 'button', title: 'Make your own copy', onclick: safe(() => forkRepo(info)) }, icon('fork'), ' Fork'), h('span', { class: 'btn small' }, String(info.forks || 0))), h('span', { class: 'btn-group' }, star, count))),
       info.forkedFrom ? h('div', { class: 'muted small forkline' }, 'forked from ', link('/' + info.forkedFrom.owner + '/' + info.forkedFrom.name, info.forkedFrom.owner + '/' + info.forkedFrom.name)) : null,
       h('nav', { class: 'utabs' },
         tabLink('files', 'Files', 'code', base + qs({ line: lineName })),
@@ -869,7 +889,7 @@
     return h('details', { class: 'dd' }, h('summary', { class: 'btn primary small' }, icon('code'), 'Get this repo'),
       h('div', { class: 'pop' }, h('h3', null, 'Copy it with Mint'),
         h('div', { class: 'copyrow' }, h('input', { readonly: true, value: cmd, 'aria-label': 'Command' }), h('button', { class: 'btn small', onclick: () => copy(cmd) }, icon('copy'), 'Copy')),
-        h('p', { class: 'muted small' }, 'Get the mint tool from the Learn Mint page, then run this in a terminal!'),
+        h('p', { class: 'muted small' }, 'Get the mint tool from the Learn Mint page, then run this in a terminal.'),
         h('button', { class: 'btn small', type: 'button', onclick: safe(() => downloadZip(ctx.info.repo.owner, ctx.info.repo.name, ctx.at, '')) }, 'Download ZIP')));
   }
 
@@ -886,7 +906,7 @@
       info.lines.length > 1 ? h('div', { class: 'sec' }, h('h3', null, 'Lines'), h('ul', null, info.lines.map((l) => h('li', null, icon('branch'), link(base + qs({ line: l.name }), l.name))))) : null);
     if (!at) {
       repoPage(ctx, 'files', h('div', { class: 'rbody' }, h('div', null, box(h('div', { class: 'empty' },
-        h('h2', null, 'This repo is empty!'),
+        h('h2', null, 'This repo is empty.'),
         info.isWriter ? h('p', null, h('a', { class: 'btn primary', href: base + '/edit' + qs({ line: lineName, path: 'README.md' }), 'data-link': true }, icon('plus'), 'Add a file here')) : null,
         info.isWriter ? h('p', { class: 'muted' }, 'or send your first save from your computer:') : null,
         info.isWriter ? h('pre', { class: 'box pad16' }, 'mint init ' + owner + '/' + name + '\nmint save "first save"\nmint send') : null)), ), about));
@@ -915,7 +935,8 @@
       langSec.hidden = false;
     }).catch(() => {});
     const keep = { line: lineName, at: q().get('at') };
-    const banner = info.settings.archived ? h('div', { class: 'notice' }, icon('archive'), ' This repo is archived. It is read-only now: no new saves, but you can still read, fork and star it.') : null;
+    const banner = info.settings.archived ? h('div', { class: 'notice' }, icon('archive'), ' This repo is archived. It is read-only now: no new saves, but you can still read, fork and star it.')
+      : !info.settings.license ? h('div', { class: 'notice' }, icon('lock'), ' Every repo needs a license (CC0-1.0 or Unlicense) and this one has none yet, so no new saves can be added. ', info.isOwner ? link(base + '/settings', 'Pick a license in the settings.') : 'Only the owner can pick one.') : null;
     const crumbs = h('div', { class: 'crumbs' }, link(base + qs(keep), name));
     let acc = '';
     dir.split('/').filter(Boolean).forEach((part, i, all) => {
@@ -942,19 +963,19 @@
         readmeBox.hidden = false;
       }).catch(() => {});
     }
-    const originalTable = rows.length ? h('table', { class: 'files' }, rows) : h('div', { class: 'empty' }, 'This folder is empty!');
+    const originalTable = rows.length ? h('table', { class: 'files' }, rows) : h('div', { class: 'empty' }, 'This folder is empty.');
     const tableHolder = h('div', null, originalTable);
     const gof = h('input', { class: 'gof', type: 'search', placeholder: 'Go to file...', 'aria-label': 'Go to file', autocomplete: 'off' });
     gof.addEventListener('input', () => {
       const v = gof.value.trim().toLowerCase();
       if (!v) return put(tableHolder, originalTable);
       const hits = Object.keys(save.tree).filter((p) => p.toLowerCase().includes(v)).sort().slice(0, 60);
-      put(tableHolder, hits.length ? h('table', { class: 'files' }, hits.map((p) => h('tr', null, h('td', { class: 'ico' }, icon('file')), h('td', null, link(base + '/file' + qs({ ...keep, path: p }), p))))) : h('div', { class: 'empty' }, 'No file matches that!'));
+      put(tableHolder, hits.length ? h('table', { class: 'files' }, hits.map((p) => h('tr', null, h('td', { class: 'ico' }, icon('file')), h('td', null, link(base + '/file' + qs({ ...keep, path: p }), p))))) : h('div', { class: 'empty' }, 'No file matches that.'));
     });
     repoPage(ctx, 'files', h('div', { class: 'rbody' },
       h('div', null,
         banner,
-        h('div', { class: 'toolbar' }, lineSelect(ctx, 'files'), h('a', { class: 'meta', href: base + '/saves' + qs({ line: lineName }), 'data-link': true }, icon('history'), 'Saves'), gof, h('a', { class: 'btn small', href: base + '/search' + qs({ line: lineName }), 'data-link': true, title: 'Search inside the files' }, icon('search'), 'Search code'), h('span', { class: 'grow' }), info.settings.template ? h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { if (!me) return go('/login'); const n = prompt('Name for your new repo (made from this template):', name); if (!n) return; const g = await api('/r/' + enc(owner) + '/' + enc(name) + '/generate', { method: 'POST', body: { name: n } }); toast('Made it!'); go('/' + g.owner + '/' + g.name); }) }, 'Use this template') : null,
+        h('div', { class: 'toolbar' }, lineSelect(ctx, 'files'), h('a', { class: 'meta', href: base + '/saves' + qs({ line: lineName }), 'data-link': true }, icon('history'), 'Saves'), gof, h('a', { class: 'btn small', href: base + '/search' + qs({ line: lineName }), 'data-link': true, title: 'Search inside the files' }, icon('search'), 'Search code'), h('span', { class: 'grow' }), info.settings.template ? h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { if (!me) return go('/login'); const n = prompt('Name for your new repo (made from this template):', name); if (!n) return; const g = await api('/r/' + enc(owner) + '/' + enc(name) + '/generate', { method: 'POST', body: { name: n } }); toast('Made it.'); go('/' + g.owner + '/' + g.name); }) }, 'Use this template') : null,
           info.isWriter && !q().get('at') ? h('a', { class: 'btn small', href: base + '/edit' + qs({ line: lineName, path: dir ? dir + '/' : '' }), 'data-link': true }, icon('plus'), 'Add file') : null, codeMenu(ctx)),
         crumbs,
         box(
@@ -983,7 +1004,7 @@
       acc += (acc ? '/' : '') + p;
       crumbs.append(h('span', { class: 'sep' }, '/'), i < parts.length - 1 ? link(base + qs({ ...keep, dir: acc }), p) : h('b', null, p));
     });
-    if (!hash) return repoPage(ctx, 'files', crumbs, box(h('div', { class: 'empty' }, 'That file is not in this save!')));
+    if (!hash) return repoPage(ctx, 'files', crumbs, box(h('div', { class: 'empty' }, 'That file is not in this save.')));
     const b = await api('/r/' + enc(owner) + '/' + enc(name) + '/blob/' + hash);
     const tools = h('div', { class: 'fhead' });
     let body;
@@ -1016,15 +1037,15 @@
         body = h('div', null, rendered, source);
       }
     } else if (mime) body = h('img', { class: 'pic', alt: path, src: 'data:' + mime + ';base64,' + b.content });
-    else body = h('div', { class: 'empty' }, 'This is a binary file, so there is nothing to show. Get it with the mint tool!');
-    tools.append(h('b', null, parts[parts.length - 1]), h('span', { class: 'muted small' }, info2), h('span', { class: 'grow' }), viewSwitch, h('a', { class: 'btn small', href: base + '/history' + qs({ line: lineName, path }), 'data-link': true }, icon('history'), 'History'), h('a', { class: 'btn small', href: base + '/record' + qs({ line: lineName, at: q().get('at'), path }), 'data-link': true, title: 'Which save wrote each line' }, icon('history'), 'Record'), h('button', { class: 'btn small', type: 'button', onclick: () => saveBytes(parts[parts.length - 1], blobBytes(b), b.enc === 'utf8' ? 'text/plain' : mime || 'application/octet-stream') }, 'Download'));
+    else body = h('div', { class: 'empty' }, 'This is a binary file, so there is nothing to show. Get it with the mint tool.');
+    tools.append(h('b', null, parts[parts.length - 1]), h('span', { class: 'muted small' }, info2), h('span', { class: 'grow' }), ...(viewSwitch ? [viewSwitch] : []), h('a', { class: 'btn small', href: base + '/history' + qs({ line: lineName, path }), 'data-link': true }, icon('history'), 'History'), h('a', { class: 'btn small', href: base + '/record' + qs({ line: lineName, at: q().get('at'), path }), 'data-link': true, title: 'Which save wrote each line' }, icon('history'), 'Record'), h('button', { class: 'btn small', type: 'button', onclick: () => saveBytes(parts[parts.length - 1], blobBytes(b), b.enc === 'utf8' ? 'text/plain' : mime || 'application/octet-stream') }, 'Download'));
     if (info.isWriter && !q().get('at') && b.enc === 'utf8') {
       tools.append(h('a', { class: 'btn small', href: base + '/edit' + qs({ line: lineName, path }), 'data-link': true }, 'Edit'));
       let sure = false;
       const del = h('button', { class: 'btn danger small', onclick: async () => {
         if (!sure) { sure = true; del.textContent = 'Click again to delete'; return; }
         await api('/r/' + enc(owner) + '/' + enc(name) + '/edit', { method: 'POST', body: { line: lineName, path, remove: true } }).catch((e) => toast(e.message));
-        toast('Deleted!');
+        toast('Deleted.');
         go(base + qs({ line: lineName }));
       } }, 'Delete');
       tools.append(del);
@@ -1068,9 +1089,9 @@
     const modeBtns = {};
     const bar = h('div', { class: 'kdbar', role: 'group', 'aria-label': 'Editing mode', hidden: true }, ['view', 'visual', 'source'].map((m) =>
       (modeBtns[m] = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => setMode(m).catch((e) => toast(e.message)) }, { view: 'View', visual: 'Visual', source: 'Source' }[m]))));
-    const hint = h('p', { class: 'muted small kdhint', hidden: true }, 'Source is the plain Keydown text, View shows it finished, and Visual lets you type on the finished page!');
+    const hint = h('p', { class: 'muted small kdhint', hidden: true }, 'Source is the plain Keydown text, View shows it finished, and Visual lets you type on the finished page.');
     const startBtn = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: () => startKd().catch((e) => toast(e.message)) }, '\u2728 Start the Keydown editor');
-    const licBtn = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: safe(() => licenseDialog((text) => { if (area.value.trim() && !confirm('Replace what is in the box with the license?')) return; area.value = text; toast('License added!'); })) }, icon('file'), 'License templates');
+    const licBtn = h('button', { class: 'btn small', type: 'button', hidden: true, onclick: safe(() => licenseDialog((text) => { if (area.value.trim() && !confirm('Replace what is in the box with the license?')) return; area.value = text; toast('License added.'); })) }, icon('file'), 'License templates');
     const isKdPath = () => /\.kd$/i.test(pathIn.value.trim());
     const paintKd = () => {
       licBtn.hidden = !/licen[sc]e/i.test(pathIn.value);
@@ -1122,12 +1143,12 @@
       if (mode === 'visual' && ed) area.value = ed.getText();
       const path = pathIn.value.trim();
       await api('/r/' + enc(owner) + '/' + enc(name) + '/edit', { method: 'POST', body: { line: lineName, path, content: area.value, message: msg.value || (isNew ? 'Add ' + path : 'Update ' + path) } });
-      toast('Saved!');
+      toast('Saved.');
       go(base + '/file' + qs({ line: lineName, path }));
     }) },
       h('h2', null, isNew ? 'Add a new file' : 'Edit file'),
       h('label', { for: 'pa' }, 'File path'), pathIn,
-      h('p', { class: 'muted small kdhint' }, 'Tips: a name ending in .kd (like README.kd) is a Keydown file, and a name with "license" in it gets a License templates button!'),
+      h('p', { class: 'muted small kdhint' }, 'Tips: a name ending in .kd (like README.kd) is a Keydown file, and a name with "license" in it gets a License templates button.'),
       h('label', { for: 'tx' }, 'Contents'), h('div', { class: 'tools' }, startBtn, licBtn), bar, hint, area, view, visual,
       h('label', { for: 'ms' }, 'Save message'), msg,
       err,
@@ -1152,7 +1173,7 @@
         h('div', null, h('a', { class: 'msg', href: base + '/save/' + s.id + qs({ line: lineName }), 'data-link': true }, s.message), h('span', { class: 'meta' }, h('b', null, s.author), ' saved ' + ago(s.time))),
         h('div', { class: 'meta' }, h('a', { class: 'btn small', href: base + '/save/' + s.id + qs({ line: lineName }), 'data-link': true }, h('span', { class: 'sha' }, s.id.slice(0, 8))), h('a', { class: 'btn small', href: base + qs({ line: lineName, at: s.id }), 'data-link': true, title: 'Browse the files at this save' }, icon('code')))));
     });
-    repoPage(ctx, 'saves', h('div', { class: 'toolbar' }, lineSelect(ctx, 'saves')), r.saves.length ? box(h('div', { class: 'saves' }, out)) : box(h('div', { class: 'empty' }, 'No saves on this line yet!')));
+    repoPage(ctx, 'saves', h('div', { class: 'toolbar' }, lineSelect(ctx, 'saves')), r.saves.length ? box(h('div', { class: 'saves' }, out)) : box(h('div', { class: 'empty' }, 'No saves on this line yet.')));
   }
 
   async function repoSave(owner, name, id) {
@@ -1173,7 +1194,7 @@
         s.parent ? h('span', { class: 'muted small' }, 'after ', link(base + '/save/' + s.parent + qs({ line: lineName }), s.parent.slice(0, 8))) : h('span', { class: 'muted small' }, 'the very first save'),
         h('code', { class: 'sha' }, s.id.slice(0, 12)), h('a', { class: 'btn small', href: base + qs({ line: lineName, at: s.id }), 'data-link': true }, icon('code'), 'Browse files'))),
       h('div', { class: 'pad' }),
-      rows.length ? diffPanel({ files: rows.map(([t, k]) => ({ kind: t, path: k, oldHash: before[k], newHash: s.tree[k], href: t === 'removed' ? null : base + '/file' + qs({ line: lineName, at: s.id, path: k }) })), getText: (hash) => textOf(owner, name, hash) }) : box(h('div', { class: 'empty' }, 'No file changes in this save!')));
+      rows.length ? diffPanel({ files: rows.map(([t, k]) => ({ kind: t, path: k, oldHash: before[k], newHash: s.tree[k], href: t === 'removed' ? null : base + '/file' + qs({ line: lineName, at: s.id, path: k }) })), getText: (hash) => textOf(owner, name, hash) }) : box(h('div', { class: 'empty' }, 'No file changes in this save.')));
   }
 
   // ---------- forking, marks, issues, history ----------
@@ -1183,8 +1204,10 @@
     let target = name;
     for (;;) {
       try {
-        const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/fork', { method: 'POST', body: { name: target } });
-        toast('Forked!');
+        let pick = '';
+        if (!info.settings.license) { pick = (prompt('This repo has no license yet. Pick one for your copy: CC0-1.0 or Unlicense', 'CC0-1.0') || '').trim(); if (!pick) return; }
+        const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/fork', { method: 'POST', body: { name: target, license: pick } });
+        toast('Forked.');
         return go('/' + r.owner + '/' + r.name);
       } catch (e) {
         if (e.status === 409) {
@@ -1209,16 +1232,16 @@
     repoPage(ctx, 'marks',
       info.isWriter ? h('form', { class: 'box pad16 markform', onsubmit: guard(err, async () => {
         await api('/r/' + enc(owner) + '/' + enc(name) + '/marks', { method: 'POST', body: { name: nameIn.value, message: msgIn.value, line: lineName } });
-        toast('Marked!');
+        toast('Marked.');
         render();
-      }) }, h('b', null, 'Put a mark on the newest save of "' + lineName + '"'), h('div', { class: 'row2' }, nameIn, msgIn, h('button', { class: 'btn primary small', type: 'submit' }, icon('tag'), 'Make mark')), h('p', { class: 'muted small' }, 'A mark is a name for one save, like a version number. It never moves!'), err) : null,
+      }) }, h('b', null, 'Put a mark on the newest save of "' + lineName + '"'), h('div', { class: 'row2' }, nameIn, msgIn, h('button', { class: 'btn primary small', type: 'submit' }, icon('tag'), 'Make mark')), h('p', { class: 'muted small' }, 'A mark is a name for one save, like a version number. It never moves.'), err) : null,
       h('div', { class: 'pad' }),
       r.marks.length ? box(h('div', { class: 'hd' }, h('b', null, r.marks.length + (r.marks.length === 1 ? ' mark' : ' marks'))), r.marks.map((m) =>
         h('div', { class: 'row' }, icon('tag'), h('div', { style: null, class: 'markinfo' }, h('b', null, m.name), h('div', { class: 'muted small' }, (m.message ? m.message + ' · ' : '') + 'save ' + m.save_id.slice(0, 8) + (m.save_message ? ' "' + m.save_message + '"' : '') + ' · ' + ago(m.created))),
           h('span', { class: 'grow' }), h('a', { class: 'btn small', href: base + qs({ line: lineName, at: m.save_id }), 'data-link': true }, icon('code'), 'Browse'),
           h('button', { class: 'btn small', type: 'button', onclick: safe(() => downloadZip(owner, name, m.save_id, m.name)) }, 'ZIP'),
           info.isWriter ? h('button', { class: 'btn danger small', type: 'button', onclick: safe(async () => { if (!confirm('Remove the mark ' + m.name + '? The save stays.')) return; await api('/r/' + enc(owner) + '/' + enc(name) + '/marks/' + enc(m.name), { method: 'DELETE' }); render(); }) }, 'Remove') : null)))
-        : box(h('div', { class: 'empty' }, h('h2', null, 'No marks yet'), h('p', null, 'Marks name special saves, like releases!'))));
+        : box(h('div', { class: 'empty' }, h('h2', null, 'No marks yet'), h('p', null, 'Marks name special saves, like releases.'))));
   }
 
   async function repoIssues(owner, name) {
@@ -1238,7 +1261,7 @@
       filters.label || filters.assignee || filters.q ? h('p', { class: 'muted small' }, 'Filtering. ', link(base + '/issues', 'Clear filters')) : null,
       r.issues.length ? box(r.issues.map((i) => h('div', { class: 'row' }, icon('issue', i.state === 'open' ? 'open' : 'closed'), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/issues/' + i.number, 'data-link': true }, i.title), i.labels.map(labelChip), h('div', { class: 'muted small' }, '#' + i.number + ' opened ' + ago(i.created) + ' by ' + i.author)),
         h('span', { class: 'grow' }), i.assignees.map((a) => Object.assign(avatar(a, 'small'), { title: 'Assigned to ' + a })), i.comments ? h('span', { class: 'meta' }, icon('comment'), i.comments) : null)))
-        : box(h('div', { class: 'empty' }, h('h2', null, state === 'open' ? 'No open issues' : 'No closed issues'), h('p', null, 'Found a bug or have an idea? Tell the owner!'))));
+        : box(h('div', { class: 'empty' }, h('h2', null, state === 'open' ? 'No open issues' : 'No closed issues'), h('p', null, 'Found a bug or have an idea? Tell the owner.'))));
   }
 
   async function repoIssueNew(owner, name) {
@@ -1281,7 +1304,7 @@
       card(i.author, 'opened ' + ago(i.created), i.body ? issueText(i.body, base) : h('span', { class: 'muted' }, 'No details given.'), reactionBar(owner, name, 'issue', i.id, i.reactions)),
       r.comments.map((c) => card(c.author, ago(c.created), issueText(c.body, base), reactionBar(owner, name, 'issue_comment', c.id, c.reactions))),
       me ? h('div', { class: 'box pad16 icard' }, text, err, h('div', { class: 'row2' },
-        h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { if (!text.value.trim()) throw new Error('Write something first!'); await api(apiBase + '/issues/' + i.number + '/comments', { method: 'POST', body: { body: text.value } }); render(); }) }, 'Comment'),
+        h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { if (!text.value.trim()) throw new Error('Write something first.'); await api(apiBase + '/issues/' + i.number + '/comments', { method: 'POST', body: { body: text.value } }); render(); }) }, 'Comment'),
         r.canManage ? h('button', { class: 'btn', type: 'button', onclick: guard(err, async () => { await api(apiBase + '/issues/' + i.number, { method: 'PATCH', body: { state: i.state === 'open' ? 'closed' : 'open' } }); render(); }) }, i.state === 'open' ? 'Close issue' : 'Reopen issue') : null))
         : h('p', { class: 'muted' }, link('/login', 'Sign in'), ' to comment.')), side));
   }
@@ -1303,7 +1326,7 @@
       h('div', { class: 'pad' }),
       r.labels.length ? box(h('div', { class: 'hd' }, h('b', null, r.labels.length + ' labels')), r.labels.map((l) => h('div', { class: 'row' }, labelChip(l), h('span', { class: 'muted small markinfo' }, l.description || ''), h('span', { class: 'grow' }), h('a', { class: 'meta', href: base + '/issues' + qs({ label: l.name }), 'data-link': true }, l.open + ' open'),
         info.isWriter ? [h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { const c = prompt('New color (like #ff8800) for ' + l.name + ':', l.color); if (!c) return; await api(apiBase + '/labels/' + enc(l.name), { method: 'PATCH', body: { color: c } }); render(); }) }, 'Color'), h('button', { class: 'btn danger small', type: 'button', onclick: safe(async () => { if (!confirm('Delete the label ' + l.name + '?')) return; await api(apiBase + '/labels/' + enc(l.name), { method: 'DELETE' }); render(); }) }, 'Delete')] : null)))
-        : box(h('div', { class: 'empty' }, 'No labels yet!')));
+        : box(h('div', { class: 'empty' }, 'No labels yet.')));
   }
 
   // ---------- pull requests ----------
@@ -1318,7 +1341,7 @@
     repoPage(ctx, 'pulls',
       h('div', { class: 'toolbar' }, h('span', { class: 'fview' }, tab('open', r.open), tab('merged', r.merged), tab('closed', r.closed)), h('span', { class: 'grow' }), ctx.info.isWriter ? [h('a', { class: 'btn small', href: base + '/pulls/whisk', 'data-link': true, title: 'Combine several pull requests into one' }, 'Whisk'), ' ', h('a', { class: 'btn small', href: base + '/knife', 'data-link': true, title: 'Merge one line into another line' }, 'Knife a line'), ' '] : null, h('a', { class: 'btn primary small', href: base + '/pulls/new', 'data-link': true }, icon('plus'), 'New pull request')),
       r.prs.length ? box(r.prs.map((p) => h('div', { class: 'row' }, prIcon(p.state), h('div', { class: 'markinfo' }, h('a', { class: 'ititle', href: base + '/pulls/' + p.number, 'data-link': true }, p.title, p.whisked ? h('span', { class: 'badge wst included' }, 'whisk') : null), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' ' + ago(p.created) + ' · ' + (p.source_repo === name && p.source_owner === owner ? '' : p.source_owner + '/' + p.source_repo + ':') + p.source_line + ' → ' + p.target_line)), h('span', { class: 'grow' }), p.comments ? h('span', { class: 'meta' }, icon('comment'), p.comments) : null)))
-        : box(h('div', { class: 'empty' }, h('h2', null, 'No ' + state + ' pull requests'), h('p', null, 'A pull request asks to merge the changes on one line into another. Fork the repo, make changes, then open one!'))));
+        : box(h('div', { class: 'empty' }, h('h2', null, 'No ' + state + ' pull requests'), h('p', null, 'A pull request asks to merge the changes on one line into another. Fork the repo, make changes, then open one.'))));
   }
 
   async function repoPullNew(owner, name) {
@@ -1347,7 +1370,7 @@
     let seq = 0;
     async function compare() {
       const s = sources[+srcSel.value];
-      if (!s) return put(preview, h('span', { class: 'muted' }, 'You need a fork of this repo to send changes. Fork it first!'));
+      if (!s) return put(preview, h('span', { class: 'muted' }, 'You need a fork of this repo to send changes. Fork it first.'));
       const my = ++seq;
       put(preview, h('span', { class: 'muted' }, 'Comparing...'));
       create.disabled = true;
@@ -1355,7 +1378,7 @@
       try { r = await api(apiBase + '/compare' + qs({ base: target.value, head: lineSel.value, sourceOwner: s.owner, sourceRepo: s.name })); } catch (e) { if (my === seq) put(preview, h('span', { class: 'err' }, e.message)); return; }
       if (my !== seq) return;
       if (!r.ok) return put(preview, h('span', { class: 'err' }, r.error));
-      if (r.upToDate) return put(preview, h('span', { class: 'muted' }, 'Everything on that line is already in "' + target.value + '", so there is nothing to merge!'));
+      if (r.upToDate) return put(preview, h('span', { class: 'muted' }, 'Everything on that line is already in "' + target.value + '", so there is nothing to merge.'));
       create.disabled = false;
       put(preview, h('b', null, r.ahead + (r.ahead === 1 ? ' save' : ' saves') + ' ahead, ' + r.files.length + ' changed file' + (r.files.length === 1 ? '' : 's')), h('div', { class: 'muted small' }, r.fastForward ? 'It can be merged without a merge save (a fast-forward).' : r.conflicts.length ? r.conflicts.length + ' file(s) changed on both sides, so someone will need to choose a version: ' + r.conflicts.join(', ') : 'It merges cleanly.'),
         r.files.slice(0, 30).map((f) => h('div', { class: 'chg' }, h('span', { class: 't ' + f.kind }, f.kind), h('span', { class: 'dpath' }, f.path))));
@@ -1363,7 +1386,7 @@
     create.addEventListener('click', guard(err, async () => {
       const s = sources[+srcSel.value];
       const r = await api(apiBase + '/prs', { method: 'POST', body: { title: title.value, body: body.value, sourceOwner: s.owner, sourceRepo: s.name, source: lineSel.value, target: target.value } });
-      toast('Pull request opened!');
+      toast('Pull request opened.');
       go(base + '/pulls/' + r.number);
     }));
     repoPage(ctx, 'pulls', h('div', { class: 'formpage wide' }, h('h2', null, 'Open a pull request'),
@@ -1391,7 +1414,7 @@
       h('p', { class: 'muted' }, h('b', null, link('/' + pr.author, pr.author)), pr.state === 'merged' ? ' merged ' : ' wants to merge ', h('code', null, pr.sourceLabel), ' into ', h('code', null, pr.targetLine), pr.mergedBy ? ' (merged by ' + pr.mergedBy + ')' : ''), tabs);
     if (tab === 'files') {
       const keepLine = pr.targetLine;
-      return repoPage(ctx, 'pulls', head, r.files.length ? diffPanel({ files: r.files, getText: (hash) => textOf(owner, name, hash, pr.number) }) : box(h('div', { class: 'empty' }, 'No file changes!')));
+      return repoPage(ctx, 'pulls', head, r.files.length ? diffPanel({ files: r.files, getText: (hash) => textOf(owner, name, hash, pr.number) }) : box(h('div', { class: 'empty' }, 'No file changes.')));
     }
     // reviews and merge
     const resolutions = {};
@@ -1425,9 +1448,9 @@
         drawConf();
       }
       const go2 = (kind, into) => guard(err, async () => {
-        if (conflictsFor().some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts!');
+        if (conflictsFor().some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts.');
         await api(apiBase + '/prs/' + pr.number + '/' + kind, { method: 'POST', body: kind === 'knife' ? { into, resolutions } : { resolutions } });
-        toast(kind === 'spoon' ? 'Spooned into ' + sp.line + '!' : 'Knifed into ' + into + '!');
+        toast(kind === 'spoon' ? 'Spooned into ' + sp.line + '.' : 'Knifed into ' + into + '.');
         render();
       });
       drawConf();
@@ -1459,7 +1482,7 @@
       r.comments.map((c) => card(c.author, ago(c.created), c.body ? issueText(c.body, base) : h('span', { class: 'muted' }, '(no comment)'), reactionBar(owner, name, 'pr_comment', c.id, c.reactions), typeOf(c))),
       whiskBox, mergeBox,
       me ? h('div', { class: 'box pad16 icard' }, text, h('div', { class: 'row2' },
-        h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { if (!text.value.trim()) throw new Error('Write something first!'); await api(apiBase + '/prs/' + pr.number + '/comments', { method: 'POST', body: { body: text.value } }); render(); }) }, 'Comment'),
+        h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { if (!text.value.trim()) throw new Error('Write something first.'); await api(apiBase + '/prs/' + pr.number + '/comments', { method: 'POST', body: { body: text.value } }); render(); }) }, 'Comment'),
         r.canManage && pr.state !== 'merged' ? h('button', { class: 'btn', type: 'button', onclick: guard(err, async () => { await api(apiBase + '/prs/' + pr.number, { method: 'PATCH', body: { state: pr.state === 'open' ? 'closed' : 'open' } }); render(); }) }, pr.state === 'open' ? 'Close pull request' : 'Reopen') : null),
         reviewButtons) : h('p', { class: 'muted' }, link('/login', 'Sign in'), ' to comment.'));
   }
@@ -1488,9 +1511,9 @@
     const title = h('input', { id: 'wtt', maxlength: 120, placeholder: 'A title (or leave it and we will write one)', autocomplete: 'off' });
     const body = h('textarea', { id: 'wb', maxlength: 4000, 'aria-label': 'Details', placeholder: 'Anything to add? (optional)' });
     const pickBox = h('div'), orderBox = h('div'), varBox = h('div', { class: 'whiskvars' }), result = h('div', { class: 'whiskprev' });
-    const create = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Whisk them!');
+    const create = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Whisk them.');
     const drawPicks = () => {
-      put(pickBox, list.length ? list.map((p) => h('label', { class: 'row wpick' }, h('input', { type: 'checkbox', checked: picked.includes(p.number), onchange: (e) => { if (e.target.checked) picked.push(p.number); else picked.splice(picked.indexOf(p.number), 1); drawPicks(); preview(); } }), h('div', { class: 'markinfo' }, h('b', null, p.title), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' · ' + p.source_line + ' → ' + p.target_line)))) : h('div', { class: 'empty' }, 'There are no open pull requests to whisk. Whisks need at least two!'));
+      put(pickBox, list.length ? list.map((p) => h('label', { class: 'row wpick' }, h('input', { type: 'checkbox', checked: picked.includes(p.number), onchange: (e) => { if (e.target.checked) picked.push(p.number); else picked.splice(picked.indexOf(p.number), 1); drawPicks(); preview(); } }), h('div', { class: 'markinfo' }, h('b', null, p.title), h('div', { class: 'muted small' }, '#' + p.number + ' by ' + p.author + ' · ' + p.source_line + ' → ' + p.target_line)))) : h('div', { class: 'empty' }, 'There are no open pull requests to whisk. Whisks need at least two.'));
       put(orderBox, picked.length > 1 ? [h('div', { class: 'muted small' }, 'Whisk order (the first goes in first):'), picked.map((n, i) => { const p = list.find((x) => x.number === n); return h('div', { class: 'row wsrc' }, h('span', { class: 'muted' }, (i + 1) + '.'), h('span', { class: 'grow' }, '#' + n + ' ' + p.title), h('button', { class: 'btn small', type: 'button', disabled: i === 0, 'aria-label': 'Move up', onclick: () => { picked.splice(i - 1, 0, picked.splice(i, 1)[0]); drawPicks(); preview(); } }, '↑'), h('button', { class: 'btn small', type: 'button', disabled: i === picked.length - 1, 'aria-label': 'Move down', onclick: () => { picked.splice(i + 1, 0, picked.splice(i, 1)[0]); drawPicks(); preview(); } }, '↓')); })] : null);
     };
     const drawVars = () => put(varBox, WHISKS.map(([k, label, desc]) => h('label', { class: 'wvar' + (variation === k ? ' on' : '') }, h('input', { type: 'radio', name: 'wv', value: k, checked: variation === k, onchange: () => { variation = k; drawVars(); preview(); } }), h('div', null, h('b', null, label), h('div', { class: 'muted small' }, desc)))));
@@ -1515,11 +1538,11 @@
     }
     create.addEventListener('click', guard(err, async () => {
       const r = await api(apiBase + '/whisk', { method: 'POST', body: { prs: picked, variation, target: target.value, title: title.value, body: body.value } });
-      toast('Whisked! ' + r.included + ' in' + (r.skipped ? ', ' + r.skipped + ' left out' : '') + '!');
+      toast('Whisked! ' + r.included + ' in' + (r.skipped ? ', ' + r.skipped + ' left out' : '') + '.');
       go(base + '/pulls/' + r.number);
     }));
     repoPage(ctx, 'pulls', h('div', { class: 'formpage wide' }, h('h2', null, 'Whisk pull requests together'),
-      h('p', { class: 'muted' }, 'A whisk mixes several open pull requests into one new pull request. Pick them, choose a variation, and look at the combined changes before you make it. When the whisked pull request is spooned or knifed, the ones inside it are merged too!'),
+      h('p', { class: 'muted' }, 'A whisk mixes several open pull requests into one new pull request. Pick them, choose a variation, and look at the combined changes before you make it. When the whisked pull request is spooned or knifed, the ones inside it are merged too.'),
       h('h3', null, '1. Pick the pull requests'), box(pickBox), orderBox,
       h('h3', null, '2. Pick a variation'), varBox,
       h('h3', null, '3. Whisk into'), h('div', { class: 'row2' }, h('label', { class: 'small' }, 'The new pull request goes into ', target)),
@@ -1546,21 +1569,21 @@
     if (targets.length && lines.length > 1) src.value = lines.find((l) => l !== targets[0]) || lines[0];
     const preview = h('div', { class: 'box pad16' }, h('span', { class: 'muted' }, 'Pick two lines to compare...'));
     const msg = h('input', { id: 'km', maxlength: 200, placeholder: 'A message for the merge save (optional)', autocomplete: 'off' });
-    const go3 = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Knife it!');
+    const go3 = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Knife it.');
     let seq = 0, conflicts = [];
     async function compare() {
       Object.keys(resolutions).forEach((k) => delete resolutions[k]);
       conflicts = [];
       go3.disabled = true;
-      if (!targets.length) return put(preview, h('span', { class: 'muted' }, 'A knife goes into a line other than "' + def + '", and this repo only has that one line so far. Make another line first!'));
-      if (src.value === tgt.value) return put(preview, h('span', { class: 'muted' }, 'Pick two different lines!'));
+      if (!targets.length) return put(preview, h('span', { class: 'muted' }, 'A knife goes into a line other than "' + def + '", and this repo only has that one line so far. Make another line first.'));
+      if (src.value === tgt.value) return put(preview, h('span', { class: 'muted' }, 'Pick two different lines.'));
       const my = ++seq;
       put(preview, h('span', { class: 'muted' }, 'Comparing...'));
       let r;
       try { r = await api(apiBase + '/compare' + qs({ base: tgt.value, head: src.value })); } catch (e) { if (my === seq) put(preview, h('span', { class: 'err' }, e.message)); return; }
       if (my !== seq) return;
       if (!r.ok) return put(preview, h('span', { class: 'err' }, r.error));
-      if (r.upToDate) return put(preview, h('span', { class: 'muted' }, 'Everything on "' + src.value + '" is already in "' + tgt.value + '", so there is nothing to merge!'));
+      if (r.upToDate) return put(preview, h('span', { class: 'muted' }, 'Everything on "' + src.value + '" is already in "' + tgt.value + '", so there is nothing to merge.'));
       conflicts = r.conflicts;
       go3.disabled = false;
       put(preview, h('b', null, r.ahead + (r.ahead === 1 ? ' save' : ' saves') + ' ahead, ' + r.files.length + ' changed file' + (r.files.length === 1 ? '' : 's')), h('div', { class: 'muted small' }, r.fastForward ? 'It slides in without a merge save (a fast-forward).' : conflicts.length ? conflicts.length + ' file(s) changed on both sides, so choose a version for each below.' : 'It merges cleanly.'),
@@ -1568,13 +1591,13 @@
         r.files.length ? diffPanel({ files: r.files, title: 'What the knife brings in', limit: 20, getText: async (hash) => { if (!hash) return ''; const b = await api(apiBase + '/blob/' + hash); return b.enc === 'utf8' ? b.content : null; } }) : null);
     }
     go3.addEventListener('click', guard(err, async () => {
-      if (conflicts.some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts!');
+      if (conflicts.some((f) => !resolutions[f])) throw new Error('Choose a version for every file that conflicts.');
       await api(apiBase + '/knife', { method: 'POST', body: { source: src.value, target: tgt.value, message: msg.value, resolutions } });
-      toast('Knifed "' + src.value + '" into "' + tgt.value + '"!');
+      toast('Knifed "' + src.value + '" into "' + tgt.value + '".');
       go(base + qs({ line: tgt.value }));
     }));
     repoPage(ctx, 'pulls', h('div', { class: 'formpage wide' }, h('h2', null, 'Knife a line'),
-      h('p', { class: 'muted' }, 'A knife merges one line into another line, without a pull request. It never goes into "' + def + '": that is what Spoon is for!'),
+      h('p', { class: 'muted' }, 'A knife merges one line into another line, without a pull request. It never goes into "' + def + '": that is what Spoon is for.'),
       h('div', { class: 'row2' }, h('label', { class: 'small' }, 'Merge ', src), h('label', { class: 'small' }, ' into ', tgt)), preview,
       h('label', { for: 'km' }, 'Message'), msg, err, h('p', null, go3)));
     compare();
@@ -1591,7 +1614,7 @@
     const mark = (t) => { const i = t.toLowerCase().indexOf(qv.toLowerCase()); return i < 0 ? t : [t.slice(0, i), h('mark', null, t.slice(i, i + qv.length)), t.slice(i + qv.length)]; };
     repoPage(ctx, 'files',
       h('form', { class: 'toolbar', onsubmit: (e) => { e.preventDefault(); go(base + '/search' + qs({ q: input.value.trim(), line: lineName })); } }, input, h('button', { class: 'btn primary small', type: 'submit' }, icon('search'), 'Search')),
-      !qv ? h('p', { class: 'muted' }, 'Type at least 2 letters to look inside every file of the line "' + lineName + '"!')
+      !qv ? h('p', { class: 'muted' }, 'Type at least 2 letters to look inside every file of the line "' + lineName + '".')
         : r.results.length ? [h('p', { class: 'muted small' }, r.results.length + ' file' + (r.results.length === 1 ? '' : 's') + ' matched "' + qv + '"'), ...r.results.map((x) => box(h('div', { class: 'hd' }, icon('file'), h('a', { href: base + '/file' + qs({ line: lineName, path: x.path }), 'data-link': true }, x.path)),
           x.matches.length ? h('div', { class: 'code' }, h('table', null, x.matches.map((m) => h('tr', null, h('td', { class: 'n' }, h('a', { href: base + '/file' + qs({ line: lineName, path: x.path }) + '#L' + m.line, 'data-link': true }, m.line)), h('td', null, ...[].concat(mark(m.text))))))) : h('div', { class: 'pad16nb muted small' }, 'The file name matches.')), h('div', { class: 'pad' }))]
           : h('div', { class: 'box' }, h('div', { class: 'empty' }, 'Nothing matched "' + qv + '".')));
@@ -1682,13 +1705,13 @@
     const r = await api('/r/' + enc(owner) + '/' + enc(name) + '/history' + qs({ path, line: lineName }));
     repoPage(ctx, 'files', h('div', { class: 'crumbs' }, link(base + qs({ line: lineName }), name), h('span', { class: 'sep' }, '/'), link(base + '/file' + qs({ line: lineName, path }), path), h('span', { class: 'sep' }, '/'), h('b', null, 'History')),
       r.history.length ? box(h('div', { class: 'saves' }, r.history.map((x) => h('div', { class: 'row' }, h('div', null, h('a', { class: 'msg', href: base + '/save/' + x.id + qs({ line: lineName }), 'data-link': true }, x.message), h('span', { class: 'meta' }, h('span', { class: 'badge' }, x.change), h('b', null, x.author), ' ' + ago(x.time))),
-        h('div', { class: 'meta' }, x.hash ? h('a', { class: 'btn small', href: base + '/file' + qs({ line: lineName, at: x.id, path }), 'data-link': true }, 'View this version') : null, h('a', { class: 'btn small', href: base + '/save/' + x.id + qs({ line: lineName }), 'data-link': true }, h('span', { class: 'sha' }, x.id.slice(0, 8)))))))) : box(h('div', { class: 'empty' }, 'No history for that file on this line!')));
+        h('div', { class: 'meta' }, x.hash ? h('a', { class: 'btn small', href: base + '/file' + qs({ line: lineName, at: x.id, path }), 'data-link': true }, 'View this version') : null, h('a', { class: 'btn small', href: base + '/save/' + x.id + qs({ line: lineName }), 'data-link': true }, h('span', { class: 'sha' }, x.id.slice(0, 8)))))))) : box(h('div', { class: 'empty' }, 'No history for that file on this line.')));
   }
 
   async function starredPage(name) {
     const r = await api('/users/' + enc(name) + '/starred');
     setTitle('Starred by ' + name);
-    show(h('div', { class: 'wrap' }, h('h2', null, 'Repos starred by ', link('/' + name, name)), r.repos.length ? h('div', { class: 'rlist' }, r.repos.map((x) => repoItem(x))) : h('div', { class: 'empty' }, 'Nothing starred yet!')));
+    show(h('div', { class: 'wrap' }, h('h2', null, 'Repos starred by ', link('/' + name, name)), r.repos.length ? h('div', { class: 'rlist' }, r.repos.map((x) => repoItem(x))) : h('div', { class: 'empty' }, 'Nothing starred yet.')));
   }
 
   async function repoSettings(owner, name) {
@@ -1707,6 +1730,7 @@
     const archivedIn = h('input', { type: 'checkbox', id: 'ar', checked: info.settings.archived });
     const templateIn = h('input', { type: 'checkbox', id: 'tm', checked: info.settings.template });
     const issuesIn = h('input', { type: 'checkbox', id: 'is', checked: info.settings.issues });
+    const licIn = h('select', { id: 'rl', required: true }, h('option', { value: '' }, 'Choose a license (required)'), h('option', { value: 'CC0-1.0', selected: info.settings.license === 'CC0-1.0' }, 'CC0 1.0 (public domain dedication)'), h('option', { value: 'Unlicense', selected: info.settings.license === 'Unlicense' }, 'The Unlicense (public domain)'));
     const collabBox = h('div');
     const addC = h('input', { id: 'ac', placeholder: 'Username', maxlength: 20, autocomplete: 'off', 'aria-label': 'Username to add' });
     const drawCollabs = async () => {
@@ -1718,30 +1742,33 @@
       h('h2', null, 'General'),
       h('label', { for: 'rn' }, 'Repo name'), rename,
       h('label', { for: 'sd' }, 'Description'), desc,
-      h('label', { class: 'check', for: 'sp' }, priv, h('span', null, h('b', null, 'Private'), h('span', { class: 'muted' }, 'Only you can see this repo!'))),
+      h('label', { class: 'check', for: 'sp' }, priv, h('span', null, h('b', null, 'Private'), h('span', { class: 'muted' }, 'Only you can see this repo.'))),
+      h('label', { for: 'rl' }, 'License (required)'), licIn,
+      h('p', { class: 'muted small' }, 'Every Mintcode repo uses CC0 1.0 or the Unlicense. Changing this does not edit your LICENSE file, so update that file too.'),
       h('label', { for: 'wb' }, 'Website'), webIn,
       h('label', { for: 'tp' }, 'Topics (separate with commas, up to 8)'), topicsIn,
       h('label', { for: 'dl' }, 'Default line'), lineSelS,
-      h('label', { class: 'check', for: 'is' }, issuesIn, h('span', null, h('b', null, 'Issues'), h('span', { class: 'muted' }, 'Let people report bugs and ask questions!'))),
-      h('label', { class: 'check', for: 'tm' }, templateIn, h('span', null, h('b', null, 'Template repo'), h('span', { class: 'muted' }, 'Shows a "Use this template" button that makes a fresh copy with a clean history!'))),
-      h('label', { class: 'check', for: 'ar' }, archivedIn, h('span', null, h('b', null, 'Archived'), h('span', { class: 'muted' }, 'Makes the repo read-only. People can still read, fork and star it!'))),
+      h('label', { class: 'check', for: 'is' }, issuesIn, h('span', null, h('b', null, 'Issues'), h('span', { class: 'muted' }, 'Let people report bugs and ask questions.'))),
+      h('label', { class: 'check', for: 'tm' }, templateIn, h('span', null, h('b', null, 'Template repo'), h('span', { class: 'muted' }, 'Shows a "Use this template" button that makes a fresh copy with a clean history.'))),
+      h('label', { class: 'check', for: 'ar' }, archivedIn, h('span', null, h('b', null, 'Archived'), h('span', { class: 'muted' }, 'Makes the repo read-only. People can still read, fork and star it.'))),
       h('p', null, h('button', { class: 'btn primary', onclick: guard(err, async () => {
-        const r = await api('/r/' + enc(owner) + '/' + enc(name), { method: 'PATCH', body: { name: rename.value, description: desc.value, private: priv.checked, website: webIn.value, defaultLine: lineSelS.value, archived: archivedIn.checked, template: templateIn.checked, issues: issuesIn.checked } });
+        if (!licIn.value) throw new Error('Pick a license first: CC0 1.0 or the Unlicense.');
+        const r = await api('/r/' + enc(owner) + '/' + enc(name), { method: 'PATCH', body: { license: licIn.value, name: rename.value, description: desc.value, private: priv.checked, website: webIn.value, defaultLine: lineSelS.value, archived: archivedIn.checked, template: templateIn.checked, issues: issuesIn.checked } });
         await api('/r/' + enc(owner) + '/' + enc(rename.value.trim() || name) + '/topics', { method: 'PUT', body: { topics: topicsIn.value.split(',').map((t) => t.trim()).filter(Boolean) } });
-        toast('Saved!');
+        toast('Saved.');
         if (r.name !== name) go('/' + owner + '/' + r.name + '/settings', true);
       }) }, 'Save changes')),
       err,
       h('h2', null, 'Collaborators'),
-      h('p', { class: 'muted' }, 'Collaborators can see this repo even if it is private, and send saves to it. Only you can change its settings!'),
-      h('div', { class: 'row2' }, addC, h('button', { class: 'btn primary small', type: 'button', onclick: guard(err, async () => { await api('/r/' + enc(owner) + '/' + enc(name) + '/collaborators', { method: 'POST', body: { username: addC.value } }); addC.value = ''; await drawCollabs(); toast('Added!'); }) }, 'Add')),
+      h('p', { class: 'muted' }, 'Collaborators can see this repo even if it is private, and send saves to it. Only you can change its settings.'),
+      h('div', { class: 'row2' }, addC, h('button', { class: 'btn primary small', type: 'button', onclick: guard(err, async () => { await api('/r/' + enc(owner) + '/' + enc(name) + '/collaborators', { method: 'POST', body: { username: addC.value } }); addC.value = ''; await drawCollabs(); toast('Added.'); }) }, 'Add')),
       box(collabBox),
       h('div', { class: 'pad' }),
       box(h('div', { class: 'hd' }, h('b', null, 'Danger zone')), h('div', { class: 'row' }, h('div', null, h('b', null, 'Delete this repo'), h('p', { class: 'muted' }, 'This removes every save and file for good. Type the repo name to confirm.'), confirm, ' ',
         h('button', { class: 'btn danger', onclick: guard(err, async () => {
-          if (confirm.value !== name) throw new Error('Type ' + name + ' exactly to confirm!');
+          if (confirm.value !== name) throw new Error('Type ' + name + ' exactly to confirm.');
           await api('/r/' + enc(owner) + '/' + enc(name), { method: 'DELETE' });
-          toast('Deleted!');
+          toast('Deleted.');
           go('/');
         }) }, 'Delete this repo'))))));
   }
@@ -1751,15 +1778,15 @@
     const cmd = (c, d) => h('tr', null, h('td', null, c), h('td', null, d));
     show(h('article', { class: 'doc' },
       h('h1', null, 'Learn Mint'),
-      h('p', null, 'Mint is a small, friendly way to keep every version of your project. Mintcode is where those versions live online. Mint is its own tool, written from scratch and free to use under the MIT License, the Unlicense or CC0, whichever you like!'),
+      h('p', null, 'Mint is a small, friendly way to keep every version of your project. Mintcode is where those versions live online. Mint is its own tool, written from scratch and free to use under the MIT License, the Unlicense or CC0, whichever you like.'),
       h('h2', null, 'Three ideas'),
-      h('p', null, h('b', null, 'A save'), ' is a snapshot of your whole folder with a message, like "add the menu". There is no staging area, so you never have to pick which changes go in!'),
-      h('p', null, h('b', null, 'A line'), ' is a name that points at your newest save. Every repo starts with the line "main". Start a new line to try an idea without touching main!'),
-      h('p', null, h('b', null, 'Fingerprints'), ' are how Mint checks that nothing got changed or broken on the way. Every file and every save has one, and Mintcode checks them all when you send!'),
+      h('p', null, h('b', null, 'A save'), ' is a snapshot of your whole folder with a message, like "add the menu". There is no staging area, so you never have to pick which changes go in.'),
+      h('p', null, h('b', null, 'A line'), ' is a name that points at your newest save. Every repo starts with the line "main". Start a new line to try an idea without touching main.'),
+      h('p', null, h('b', null, 'Fingerprints'), ' are how Mint checks that nothing got changed or broken on the way. Every file and every save has one, and Mintcode checks them all when you send.'),
       h('h2', null, 'Get started'),
       h('p', null, 'Download the tool (it needs Node 18 or newer), then make a token under ', link('/settings', 'Settings'), '.'),
       h('pre', null, 'curl -O https://mintcode.radii-office.com/mint.mjs\nalias mint="node $PWD/mint.mjs"\nmint login <your token>\n\nmkdir my-project && cd my-project\nmint init my-name/my-project\necho "hello" > hello.txt\nmint save "my first save"\nmint send'),
-      h('p', null, 'First make the repo on the website with "New repo". Then anyone can copy it with ', h('code', null, 'mint get my-name/my-project'), '!'),
+      h('p', null, 'First make the repo on the website with "New repo". Then anyone can copy it with ', h('code', null, 'mint get my-name/my-project'), '.'),
       h('h2', null, 'Every command'),
       h('div', { class: 'card' }, h('table', null,
         cmd('mint login <token>', 'Sign in on this computer.'),
@@ -1785,19 +1812,19 @@
         cmd('mint issues / mint issue "title"', 'List open issues, or make one.'),
         cmd('mint whoami / mint logout', 'See who you are logged in as, or log out.'))),
       h('h2', null, 'Skipping files'),
-      h('p', null, 'Make a file called ', h('code', null, '.mintignore'), ' and list names to skip, one per line, like ', h('code', null, 'dist/'), ' or ', h('code', null, '*.log'), '. Mint always skips .mint, .git, node_modules and .DS_Store. Files over 1 MB are skipped for now!'),
+      h('p', null, 'Make a file called ', h('code', null, '.mintignore'), ' and list names to skip, one per line, like ', h('code', null, 'dist/'), ' or ', h('code', null, '*.log'), '. Mint always skips .mint, .git, node_modules and .DS_Store. Files over 1 MB are skipped for now.'),
       h('h2', null, 'Licenses'),
-      h('p', null, 'A license tells people what they may do with your code. When you make a repo, pick one from the License list and it is added as a file called LICENSE. For a repo you already have, add a file with "license" in its name and press the License templates button. In a terminal, ', h('code', null, 'mint license MIT'), ' writes one into your folder!'),
+      h('p', null, 'A license tells people what they may do with your code. When you make a repo, pick one from the License list and it is added as a file called LICENSE. For a repo you already have, add a file with "license" in its name and press the License templates button. In a terminal, ', h('code', null, 'mint license MIT'), ' writes one into your folder.'),
       h('h2', null, 'Forks, marks, issues and friends'),
-      h('p', null, h('b', null, 'Fork'), ' makes your own copy of a repo with all its saves, in a moment. ', h('b', null, 'Marks'), ' give a save a name like v1.0, and every mark has a ZIP download. ', h('b', null, 'Issues'), ' are for bugs and ideas. ', h('b', null, 'Collaborators'), ' are people you let send saves to your repo (add them in its Settings). Open any save to see what changed in each file, line by line, and use "History" on a file to see every save that touched it!'),
+      h('p', null, h('b', null, 'Fork'), ' makes your own copy of a repo with all its saves, in a moment. ', h('b', null, 'Marks'), ' give a save a name like v1.0, and every mark has a ZIP download. ', h('b', null, 'Issues'), ' are for bugs and ideas. ', h('b', null, 'Collaborators'), ' are people you let send saves to your repo (add them in its Settings). Open any save to see what changed in each file, line by line, and use "History" on a file to see every save that touched it.'),
       h('h2', null, 'Pull requests'),
-      h('p', null, 'A pull request asks to merge the changes on one line into another, even from your own fork. Fork the repo, save and send your changes, then press New pull request on the original. The owner can read every changed line, review, and merge. If both sides changed the same file, they pick which version to keep. Say "fixes #3" in a save message or a pull request and issue 3 closes when it lands on the default line!'),
+      h('p', null, 'A pull request asks to merge the changes on one line into another, even from your own fork. Fork the repo, save and send your changes, then press New pull request on the original. The owner can read every changed line, review, and merge. If both sides changed the same file, they pick which version to keep. Say "fixes #3" in a save message or a pull request and issue 3 closes when it lands on the default line.'),
       h('h2', null, 'Also in Mintcode'),
-      h('p', null, 'Labels and assignees on issues, reactions, notifications and Watch, following people, a profile with pinned repos (and a README if you make a repo named like you), repo topics you can browse from Explore, code search, Record (which save wrote each line), Insights, Spoons, Knives and Whisks for merging pull requests, an archive switch, a default line, template repos with a Use this template button, and keyboard shortcuts (press ? to see them)!'),
+      h('p', null, 'Labels and assignees on issues, reactions, notifications and Watch, following people, a profile with pinned repos (and a README if you make a repo named like you), repo topics you can browse from Explore, code search, Record (which save wrote each line), Insights, Spoons, Knives and Whisks for merging pull requests, an archive switch, a default line, template repos with a Use this template button, and keyboard shortcuts (press ? to see them).'),
       h('h2', null, 'Keydown files'),
-      h('p', null, 'A file whose name ends in ', h('code', null, '.kd'), ' is a Keydown file. On the website it is drawn finished, with a switch to see its source. A README.kd shows up on the front page of its repo, just like a README.md. When you add or edit a .kd file, a button opens the Keydown editor with Source, View and Visual modes!'),
+      h('p', null, 'A file whose name ends in ', h('code', null, '.kd'), ' is a Keydown file. On the website it is drawn finished, with a switch to see its source. A README.kd shows up on the front page of its repo, just like a README.md. When you add or edit a .kd file, a button opens the Keydown editor with Source, View and Visual modes.'),
       h('h2', null, 'Good to know'),
-      h('p', null, 'Mint does not merge two sets of changes on one line yet. If you and the website both changed a line, start a new line for one of them. Only you and the collaborators you add can send saves to a repo!')));
+      h('p', null, 'Mint does not merge two sets of changes on one line yet. If you and the website both changed a line, start a new line for one of them. Only you and the collaborators you add can send saves to a repo.')));
   }
 
   // ---------- the router ----------
@@ -1833,10 +1860,10 @@
       const post = (suffix, body) => api('/admin/users/' + enc(u.username) + '/' + suffix, { method: 'POST', body });
       const act = (label, fn, cls) => h('button', { type: 'button', class: cls || '', onclick: safe(async (e) => { const d = e.currentTarget.closest('details'); if (d) d.removeAttribute('open'); await fn(); }) }, label);
       const menu = u.admin ? null : h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Actions'), h('div', { class: 'pop right' },
-        act(u.banned ? 'Lift suspension' : 'Suspend', async () => { if (u.banned) await post('unban'); else { const why = prompt('Why? (shown to them)'); if (why === null) return; await post('ban', { reason: why }); } toast('Done!'); load(true); }),
-        act('Sign out everywhere', async () => { await post('signout'); toast('Signed out everywhere!'); }),
-        act('Set a new password', async () => { const pw = prompt('New password for @' + u.username + ' (8 or more characters):'); if (!pw) return; await post('password', { password: pw }); toast('Password changed, and they were signed out!'); }),
-        act('Delete the account and its repos', async () => { if (prompt('Type ' + u.username + ' to delete the account and everything in it for good:') !== u.username) return toast('Cancelled!'); await post('delete'); toast('Deleted!'); load(true); }, 'danger')));
+        act(u.banned ? 'Lift suspension' : 'Suspend', async () => { if (u.banned) await post('unban'); else { const why = prompt('Why? (shown to them)'); if (why === null) return; await post('ban', { reason: why }); } toast('Done.'); load(true); }),
+        act('Sign out everywhere', async () => { await post('signout'); toast('Signed out everywhere.'); }),
+        act('Set a new password', async () => { const pw = prompt('New password for @' + u.username + ' (8 or more characters):'); if (!pw) return; await post('password', { password: pw }); toast('Password changed, and they were signed out.'); }),
+        act('Delete the account and its repos', async () => { if (prompt('Type ' + u.username + ' to delete the account and everything in it for good:') !== u.username) return toast('Cancelled.'); await post('delete'); toast('Deleted.'); load(true); }, 'danger')));
       return h('div', { class: 'arow inpad' }, h('div', null, link('/' + u.username, '@' + u.username), u.admin ? h('span', { class: 'badge' }, 'Admin') : null, u.banned ? h('span', { class: 'badge bad' }, 'Suspended' + (u.banned_reason ? ': ' + u.banned_reason : '')) : null,
         h('div', { class: 'muted small' }, 'Joined ' + ago(u.created) + ' · ' + u.repos + ' repos · ' + u.followers + ' followers · ' + (u.last_login ? 'signed in ' + ago(u.last_login) : 'never signed in'))), menu);
     };
@@ -1844,7 +1871,7 @@
       if (fresh === true) { cursor = null; list.replaceChildren(); }
       more.replaceChildren();
       const r = await api('/admin/users?q=' + enc(term) + (cursor ? '&before=' + cursor : ''));
-      if (!r.users.length && !list.children.length) list.append(h('div', { class: 'empty' }, 'Nobody found!'));
+      if (!r.users.length && !list.children.length) list.append(h('div', { class: 'empty' }, 'Nobody found.'));
       r.users.forEach((u) => list.append(row(u)));
       cursor = r.cursor;
       if (cursor) more.append(h('button', { class: 'btn', type: 'button', onclick: load }, 'Load more'));
@@ -1865,8 +1892,8 @@
       put(list, r.repos.length ? r.repos.map((x) => h('div', { class: 'arow inpad' }, h('div', null, link('/' + x.owner + '/' + x.name, x.owner + ' / ' + x.name), h('span', { class: 'badge' }, x.private ? 'Private' : 'Public'), x.featured ? h('span', { class: 'badge good' }, 'Featured') : null,
         h('div', { class: 'muted small' }, x.saves + ' saves · ' + x.stars + ' stars · updated ' + ago(x.updated) + (x.description ? ' · ' + x.description : ''))),
         h('details', { class: 'menu' }, h('summary', { class: 'btn small' }, 'Actions'), h('div', { class: 'pop right' },
-          x.private ? null : h('button', { type: 'button', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); await post(x, x.featured ? 'unfeature' : 'feature'); toast(x.featured ? 'No longer featured!' : 'Featured on the front page!'); load(); }) }, x.featured ? 'Stop featuring' : 'Feature on the front page'),
-          h('button', { type: 'button', class: 'danger', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); if (!confirm('Delete ' + x.owner + '/' + x.name + ' and all its saves, issues and pull requests?')) return; await post(x, 'delete'); toast('Deleted!'); load(); }) }, 'Delete the repo'))))) : h('div', { class: 'empty' }, 'No repos found!'));
+          x.private ? null : h('button', { type: 'button', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); await post(x, x.featured ? 'unfeature' : 'feature'); toast(x.featured ? 'No longer featured.' : 'Featured on the front page.'); load(); }) }, x.featured ? 'Stop featuring' : 'Feature on the front page'),
+          h('button', { type: 'button', class: 'danger', onclick: safe(async (e) => { e.currentTarget.closest('details').removeAttribute('open'); if (!confirm('Delete ' + x.owner + '/' + x.name + ' and all its saves, issues and pull requests?')) return; await post(x, 'delete'); toast('Deleted.'); load(); }) }, 'Delete the repo'))))) : h('div', { class: 'empty' }, 'No repos found.'));
     });
     find.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(() => { term = find.value.trim(); load(); }, 250); });
     put(wrap, h('div', { class: 'row2' }, find), list);
@@ -1877,14 +1904,14 @@
     const r = await api('/admin/reports');
     const list = box();
     const draw = (items) => put(list, items.length ? items.map((it) => h('div', { class: 'arow inpad' }, h('div', null, h('div', { class: 'muted small' }, 'Reported by @' + it.reporter + ' ' + ago(it.created)), h('b', null, it.reason), h('div', null, link('/' + it.owner + '/' + it.repo, it.owner + ' / ' + it.repo))),
-      h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/admin/reports/' + it.id + '/dismiss', { method: 'POST' }); items = items.filter((x) => x !== it); draw(items); }) }, 'Dismiss'))) : h('div', { class: 'empty' }, 'No reports. All calm!'));
+      h('button', { class: 'btn small', type: 'button', onclick: safe(async () => { await api('/admin/reports/' + it.id + '/dismiss', { method: 'POST' }); items = items.filter((x) => x !== it); draw(items); }) }, 'Dismiss'))) : h('div', { class: 'empty' }, 'No reports. All calm.'));
     draw(r.items);
     return list;
   }
   async function adminSite() {
     const set = await api('/admin/settings');
     const save = (patch) => api('/admin/settings', { method: 'POST', body: patch });
-    const toggle = (label, hint, on, key) => { const cb = h('input', { type: 'checkbox', checked: on, onchange: safe(async () => { await save({ [key]: cb.checked }); toast('Saved!'); }) }); return h('label', { class: 'checkrow' }, cb, h('span', null, h('b', null, label), h('div', { class: 'muted small' }, hint))); };
+    const toggle = (label, hint, on, key) => { const cb = h('input', { type: 'checkbox', checked: on, onchange: safe(async () => { await save({ [key]: cb.checked }); toast('Saved.'); }) }); return h('label', { class: 'checkrow' }, cb, h('span', null, h('b', null, label), h('div', { class: 'muted small' }, hint))); };
     const err = errBox();
     const text = h('input', { placeholder: 'Announcement for everyone', maxlength: 280, 'aria-label': 'Announcement' });
     const days = h('select', { 'aria-label': 'How long' }, [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['0', 'Until removed']].map(([v, l]) => h('option', { value: v }, l)));
@@ -1897,12 +1924,12 @@
     return h('div', null,
       box(h('div', { class: 'inpad' }, h('h3', null, 'Site controls'),
         toggle('New sign-ups are open', 'Turn off to pause registrations.', set.reg_open, 'reg_open'),
-        toggle('Read-only mode', 'Nobody but admins can save, edit or post anything. Handy while you fix something!', set.readonly, 'readonly'))),
-      box(h('div', { class: 'inpad' }, h('h3', null, 'Announcements'), h('div', { class: 'row2' }, text, days, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/admin/announcements', { method: 'POST', body: { text: text.value, days: parseInt(days.value, 10) } }); text.value = ''; draw(); toast('Posted!'); }) }, 'Post')), err, list)));
+        toggle('Read-only mode', 'Nobody but admins can save, edit or post anything. Handy while you fix something.', set.readonly, 'readonly'))),
+      box(h('div', { class: 'inpad' }, h('h3', null, 'Announcements'), h('div', { class: 'row2' }, text, days, h('button', { class: 'btn primary', type: 'button', onclick: guard(err, async () => { await api('/admin/announcements', { method: 'POST', body: { text: text.value, days: parseInt(days.value, 10) } }); text.value = ''; draw(); toast('Posted.'); }) }, 'Post')), err, list)));
   }
   async function adminAudit() {
     const r = await api('/admin/audit');
-    return box(r.items.length ? r.items.map((a) => h('div', { class: 'arow inpad' }, h('span', null, h('b', null, '@' + a.admin), ' ', h('code', null, a.action)), h('span', { class: 'muted small' }, new Date(a.created).toLocaleString()))) : h('div', { class: 'empty' }, 'Nothing yet!'));
+    return box(r.items.length ? r.items.map((a) => h('div', { class: 'arow inpad' }, h('span', null, h('b', null, '@' + a.admin), ' ', h('code', null, a.action)), h('span', { class: 'muted small' }, new Date(a.created).toLocaleString()))) : h('div', { class: 'empty' }, 'Nothing yet.'));
   }
   async function showAnnouncements() {
     try {
@@ -1912,7 +1939,7 @@
       const fresh = items.filter((a) => !seen.includes(String(a.id)));
       let bar = document.getElementById('banner');
       if (!bar) { bar = h('div', { id: 'banner' }); app.parentNode.insertBefore(bar, app); }
-      put(bar, readonly ? h('div', { class: 'announce', role: 'status' }, h('span', null, 'Mintcode is read-only for a moment while we fix something. You can still read everything!')) : null,
+      put(bar, readonly ? h('div', { class: 'announce', role: 'status' }, h('span', null, 'Mintcode is read-only for a moment while we fix something. You can still read everything.')) : null,
         fresh.map((a) => h('div', { class: 'announce', role: 'status' }, h('span', null, a.text), h('button', { type: 'button', class: 'btn small', onclick: () => { seen.push(String(a.id)); try { localStorage.setItem('mint_ann_seen', seen.slice(-30).join(',')); } catch (e) {} showAnnouncements(); } }, 'Got it'))));
     } catch (e) {}
   }
@@ -1953,7 +1980,7 @@
       else if (c === 'issues') await repoIssues(a, b);
       else if (c === 'save' && d) await repoSave(a, b, d);
       else if (c === 'settings') await repoSettings(a, b);
-      else throw Object.assign(new Error('There is nothing here!'), { status: 404 });
+      else throw Object.assign(new Error('There is nothing here.'), { status: 404 });
     } catch (e) {
       if (my !== tick) return;
       show(h('div', { class: 'card empty' }, h('h2', null, e.status === 404 ? 'Not found' : 'Oops'), h('p', null, e.message), link('/', 'Back to the front page')));

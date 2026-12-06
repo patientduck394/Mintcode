@@ -41,7 +41,7 @@ async function rate(D, key, limit, windowSec) {
   const now = Math.floor(Date.now() / 1000);
   const w = Math.floor(now / windowSec) * windowSec;
   const r = await D.first('INSERT INTO hits(key,window,n) VALUES(?,?,1) ON CONFLICT(key,window) DO UPDATE SET n=n+1 RETURNING n', key, w);
-  if (r.n > limit) bad('Whoa, that is a lot! Wait a little and try again!', 429);
+  if (r.n > limit) bad('Whoa, that is a lot. Wait a little and try again.', 429);
   if (Math.random() < 0.02) await D.run('DELETE FROM hits WHERE window < ?', now - 86400);
 }
 
@@ -85,14 +85,14 @@ const cookie = (req, token, maxAge) => `sid=${token}; Path=/; HttpOnly; SameSite
 
 async function readJson(req, limit = 4 * 1024 * 1024) {
   const text = await req.text();
-  if (text.length > limit) bad('That is too big to send at once!', 413);
+  if (text.length > limit) bad('That is too big to send at once.', 413);
   try {
     const v = JSON.parse(text || '{}');
-    if (!v || typeof v !== 'object') bad('Send a JSON object!');
+    if (!v || typeof v !== 'object') bad('Send a JSON object.');
     return v;
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    bad('That was not valid JSON!');
+    bad('That was not valid JSON.');
   }
 }
 
@@ -101,9 +101,9 @@ const validPath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 30
 const validLine = (l) => typeof l === 'string' && /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,49}$/.test(l) && !l.includes('..') && !l.endsWith('/');
 const canonSave = (s) => JSON.stringify([s.parent || '', s.message, s.author, s.time, Object.keys(s.tree).sort().map((k) => [k, s.tree[k]])]);
 const checkTree = (tree) => {
-  if (!tree || typeof tree !== 'object' || Array.isArray(tree)) bad('A save needs a file list!');
+  if (!tree || typeof tree !== 'object' || Array.isArray(tree)) bad('A save needs a file list.');
   const keys = Object.keys(tree);
-  if (keys.length > MAX_FILES) bad('That is more than ' + MAX_FILES + ' files in one save!');
+  if (keys.length > MAX_FILES) bad('That is more than ' + MAX_FILES + ' files in one save.');
   for (const k of keys) {
     if (!validPath(k)) bad('Bad file path: ' + k.slice(0, 60));
     if (typeof tree[k] !== 'string' || !/^[a-f0-9]{64}$/.test(tree[k])) bad('Bad file fingerprint for ' + k.slice(0, 60));
@@ -111,7 +111,7 @@ const checkTree = (tree) => {
 };
 
 function blobBytes(b) {
-  if (!b || (b.enc !== 'utf8' && b.enc !== 'b64') || typeof b.content !== 'string') bad('Bad file contents!');
+  if (!b || (b.enc !== 'utf8' && b.enc !== 'b64') || typeof b.content !== 'string') bad('Bad file contents.');
   if (b.enc === 'utf8') return enc.encode(b.content);
   try {
     const bin = atob(b.content);
@@ -119,7 +119,7 @@ function blobBytes(b) {
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   } catch (e) {
-    bad('Bad file contents!');
+    bad('Bad file contents.');
   }
 }
 
@@ -127,8 +127,8 @@ async function getRepo(D, ownerName, repoName, user, needWrite) {
   const row = await D.first('SELECT r.*, u.username AS owner FROM repos r JOIN users u ON u.id=r.owner_id WHERE u.username=? AND r.name=?', ownerName, repoName);
   const isOwner = !!(user && row && user.id === row.owner_id);
   const collab = !!(user && row && !isOwner && (await D.first('SELECT 1 AS x FROM collaborators WHERE repo_id=? AND user_id=?', row.id, user.id)));
-  if (!row || (row.private && !isOwner && !collab)) bad('We could not find that repo!', 404);
-  if (needWrite && !isOwner && !collab) bad(user ? 'Only the owner can change this repo!' : 'Log in first!', user ? 403 : 401);
+  if (!row || (row.private && !isOwner && !collab)) bad('We could not find that repo.', 404);
+  if (needWrite && !isOwner && !collab) bad(user ? 'Only the owner can change this repo.' : 'Log in first.', user ? 403 : 401);
   row.isOwner = isOwner;
   row.isWriter = isOwner || collab;
   row.archived = !!(await D.first("SELECT 1 AS x FROM repo_settings WHERE repo_id=? AND k='archived' AND v='1'", row.id));
@@ -162,7 +162,7 @@ async function moveLine(D, repoId, line, oldHead, newHead) {
   let r;
   if (oldHead) r = await D.run('UPDATE refs SET head=? WHERE repo_id=? AND name=? AND head=?', newHead, repoId, line, oldHead);
   else r = await D.run('INSERT INTO refs(repo_id,name,head) VALUES(?,?,?) ON CONFLICT(repo_id,name) DO UPDATE SET head=excluded.head WHERE refs.head IS NULL', repoId, line, newHead);
-  if (r.meta.changes !== 1) bad('Someone changed this line a moment ago. Get the newest saves and try again!', 409);
+  if (r.meta.changes !== 1) bad('Someone changed this line a moment ago. Get the newest saves and try again.', 409);
   await D.run('UPDATE repos SET updated=? WHERE id=?', Date.now(), repoId);
 }
 
@@ -190,11 +190,16 @@ const REACTIONS = ['+1', '-1', 'laugh', 'heart', 'tada', 'eyes', 'rocket', 'conf
 const MENTION_RE = /(?<![A-Za-z0-9_@])@([A-Za-z0-9][A-Za-z0-9_-]{2,19})(?![A-Za-z0-9_-])/g;
 const DEFAULT_LABELS = [['bug', '#e5534b', "Something is not working"], ['enhancement', '#2fc596', 'A new idea or improvement'], ['question', '#8b5cf6', 'Someone needs an answer'], ['documentation', '#3b82f6', 'Words need work'], ['help wanted', '#f59e0b', 'Extra hands are welcome']];
 const TOPIC_RE = /^[a-z0-9][a-z0-9-]{1,23}$/;
+// every repo needs a license, and only two are allowed: CC0 1.0 or the Unlicense (both public domain)
+const REPO_LICENSES = ['CC0-1.0', 'Unlicense'];
+const licenseOf = (v) => REPO_LICENSES.find((l) => l.toLowerCase() === String(v || '').trim().toLowerCase()) || '';
+const NEED_LICENSE = 'Pick a license: CC0-1.0 or Unlicense (both are public domain).';
 async function repoSettingsOf(D, repoId) {
-  const out = { defaultLine: 'main', archived: false, template: false, issues: true, website: '' };
+  const out = { defaultLine: 'main', archived: false, template: false, issues: true, website: '', license: '' };
   (await D.all('SELECT k, v FROM repo_settings WHERE repo_id=?', repoId)).forEach((r) => {
     if (r.k === 'defaultLine') out.defaultLine = r.v;
     else if (r.k === 'website') out.website = r.v;
+    else if (r.k === 'license') out.license = licenseOf(r.v);
     else out[r.k] = r.v === '1';
   });
   return out;
@@ -279,14 +284,14 @@ async function treeAt(D, repoId, id) {
 async function analyze(D, target, targetLine, source, sourceLine) {
   const T = await lineHead(D, target.id, targetLine);
   const S = await lineHead(D, source.id, sourceLine);
-  if (!T) return { error: 'The line "' + targetLine + '" has no saves yet, so nothing can be merged into it!' };
-  if (!S) return { error: 'The line "' + sourceLine + '" has no saves yet!' };
+  if (!T) return { error: 'The line "' + targetLine + '" has no saves yet, so nothing can be merged into it.' };
+  if (!S) return { error: 'The line "' + sourceLine + '" has no saves yet.' };
   const tAnc = new Set(await ancestorIds(D, target.id, T));
   const sAnc = await ancestorIds(D, source.id, S);
   let base = null;
   let ahead = 0;
   for (const id of sAnc) { if (tAnc.has(id)) { base = id; break; } ahead++; }
-  if (!base) return { error: 'These two lines share no history, so they cannot be compared!' };
+  if (!base) return { error: 'These two lines share no history, so they cannot be compared.' };
   return { T, S, base, ahead, aheadIds: sAnc.slice(0, ahead), upToDate: base === S, fastForward: base === T };
 }
 function changedFiles(tb, ts) {
@@ -320,7 +325,7 @@ const treesEqual = (a, b) => { const ka = Object.keys(a); return ka.length === O
 async function mergeLines(D, repo, srcRow, sourceLine, targetLine, user, o) {
   const a = await analyze(D, repo, targetLine, srcRow, sourceLine);
   if (a.error) bad(a.error);
-  if (a.upToDate) bad('Everything on "' + sourceLine + '" is already in "' + targetLine + '"!');
+  if (a.upToDate) bad('Everything on "' + sourceLine + '" is already in "' + targetLine + '".');
   if (srcRow.id !== repo.id) {
     // bring the saves over (files are shared by their fingerprints, so only links are added)
     for (let i = 0; i < a.aheadIds.length; i += 40) {
@@ -343,11 +348,11 @@ async function mergeLines(D, repo, srcRow, sourceLine, targetLine, user, o) {
 }
 // merge a pull request: kind 'spoon' = into the main line, 'knife' = into another line, 'merge' = into the line it was opened against
 async function mergePr(D, repo, pr, srcRow, user, b, kind, targetLine) {
-  if (pr.state !== 'open') bad('That pull request is not open!');
-  if (!srcRow) bad('The repo this came from is gone!');
+  if (pr.state !== 'open') bad('That pull request is not open.');
+  if (!srcRow) bad('The repo this came from is gone.');
   const message = cleanLine(b.message, 200) || (kind === 'merge' ? 'Merge pull request #' + pr.number + ': ' + pr.title : (kind === 'spoon' ? 'Spoon' : 'Knife') + ' pull request #' + pr.number + (kind === 'knife' ? ' into ' + targetLine : '') + ': ' + pr.title);
   const r = await mergeLines(D, repo, srcRow, pr.source_line, targetLine, user, { message, resolutions: b.resolutions });
-  if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each!', conflicts: r.conflicts }, 409);
+  if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each.', conflicts: r.conflicts }, 409);
   const now = Date.now();
   await D.batch([
     D.stmt("UPDATE prs SET state='merged', merged_save=?, merged_by=?, target_line=?, updated=? WHERE id=?", r.newHead, user.id, targetLine, now, pr.id),
@@ -371,7 +376,7 @@ async function mergePr(D, repo, pr, srcRow, user, b, kind, targetLine) {
 // work out what a whisk would make, without writing anything
 async function planWhisk(D, repo, prs, variation, target, user) {
   const T = await lineHead(D, repo.id, target);
-  if (!T) return { ok: false, error: 'The line "' + target + '" has no saves yet!' };
+  if (!T) return { ok: false, error: 'The line "' + target + '" has no saves yet.' };
   const tT = await treeAt(D, repo.id, T);
   let cur = tT;
   const included = [], skipped = [], steps = [];
@@ -408,7 +413,7 @@ async function planWhisk(D, repo, prs, variation, target, user) {
       const why = 'It changes the same files as the pull requests before it: ' + res.conflicts.slice(0, 5).join(', ') + '.';
       if (variation === 'foldskip') { skipped.push({ ...item, reason: why, conflicts: res.conflicts }); continue; }
       if (variation === 'stack') { skipped.push({ ...item, reason: why, conflicts: res.conflicts }); stopped = true; continue; }
-      return { ok: false, error: '#' + pr.number + ' changes the same files as the pull requests before it (' + res.conflicts.slice(0, 5).join(', ') + '). Try "Fold, skip conflicts" to leave it out, or "Stack" to stop there!', conflicts: { [pr.number]: res.conflicts } };
+      return { ok: false, error: '#' + pr.number + ' changes the same files as the pull requests before it (' + res.conflicts.slice(0, 5).join(', ') + '). Try "Fold, skip conflicts" to leave it out, or "Stack" to stop there.', conflicts: { [pr.number]: res.conflicts } };
     }
     cur = res.tree;
     included.push({ ...item, status: 'included', note: '' });
@@ -416,7 +421,7 @@ async function planWhisk(D, repo, prs, variation, target, user) {
   }
   if (!included.length) return { ok: false, error: 'Nothing could be whisked from those pull requests.', skipped };
   if (variation === 'squash') steps.push({ message: 'Whisk ' + included.map((i) => '#' + i.number).join(', '), author: user.username, tree: cur });
-  if (steps.length > 100) return { ok: false, error: 'That whisk would make more than 100 saves. Pick fewer pull requests or use Squash!' };
+  if (steps.length > 100) return { ok: false, error: 'That whisk would make more than 100 saves. Pick fewer pull requests or use Squash.' };
   return { ok: true, T, tree: cur, steps, included, skipped, files: changedFiles(tT, cur) };
 }
 // make the whisk: a new line holding the combined saves, and one pull request that points at the source pull requests
@@ -592,10 +597,10 @@ async function route(req, env, url) {
 
   if (method !== 'GET' && method !== 'HEAD' && user && user.kind === 'web') {
     const origin = req.headers.get('origin');
-    if (!origin || origin !== url.origin) bad('That request did not come from this site!', 403);
+    if (!origin || origin !== url.origin) bad('That request did not come from this site.', 403);
   }
-  const need = () => user || bad('Log in first!', 401);
-  if (method !== 'GET' && method !== 'HEAD' && !['login', 'logout', 'admin'].includes(seg[0]) && !isAdmin(env, user) && (await siteGet(D, 'readonly', '0')) === '1') bad('Mintcode is read-only for a moment while we fix something. Try again soon!', 503);
+  const need = () => user || bad('Log in first.', 401);
+  if (method !== 'GET' && method !== 'HEAD' && !['login', 'logout', 'admin'].includes(seg[0]) && !isAdmin(env, user) && (await siteGet(D, 'readonly', '0')) === '1') bad('Mintcode is read-only for a moment while we fix something. Try again soon.', 503);
 
   // ---------- admins ----------
   if (seg[0] === 'announcements' && method === 'GET') {
@@ -610,13 +615,13 @@ async function route(req, env, url) {
     const b = await readJson(req, 3000);
     const repo = await getRepo(D, String(b.owner || ''), String(b.repo || ''), user, false);
     const reason = cleanLine(b.reason, 200);
-    if (!reason) bad('Tell us what is wrong in a few words!');
+    if (!reason) bad('Tell us what is wrong in a few words.');
     await D.run('INSERT INTO repo_reports(reporter_id,repo_id,reason,created) VALUES(?,?,?,?)', user.id, repo.id, reason, Date.now());
     return json({ ok: true });
   }
   if (seg[0] === 'admin') {
     need();
-    if (!isAdmin(env, user)) bad('Admins only!', 403);
+    if (!isAdmin(env, user)) bad('Admins only.', 403);
     if (method !== 'GET') await D.run('INSERT INTO audit(admin,action,created) VALUES(?,?,?)', user.username, method + ' ' + seg.slice(1).join('/'), Date.now());
     const n = async (sql, ...a) => (await D.first(sql, ...a)).n;
     if (seg[1] === 'stats' && method === 'GET') {
@@ -641,8 +646,8 @@ async function route(req, env, url) {
     }
     if (seg[1] === 'users' && seg[2] && ['ban', 'unban', 'signout', 'password', 'delete'].includes(seg[3]) && method === 'POST') {
       const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[2]);
-      if (!u) bad('We could not find that person!', 404);
-      if (isAdmin(env, u)) bad('You cannot do that to an admin!', 403);
+      if (!u) bad('We could not find that person.', 404);
+      if (isAdmin(env, u)) bad('You cannot do that to an admin.', 403);
       if (seg[3] === 'ban') {
         const b = await readJson(req, 1000);
         await D.batch([D.stmt('INSERT INTO bans(user_id,reason,created) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason', u.id, cleanLine(b.reason, 100), Date.now()), D.stmt('DELETE FROM sessions WHERE user_id=?', u.id)]);
@@ -651,7 +656,7 @@ async function route(req, env, url) {
       else if (seg[3] === 'password') {
         const b = await readJson(req, 1000);
         const pw = String(b.password || '');
-        if (pw.length < 8 || pw.length > 200) bad('Passwords need at least 8 characters!');
+        if (pw.length < 8 || pw.length > 200) bad('Passwords need at least 8 characters.');
         await D.batch([D.stmt('UPDATE users SET pw=? WHERE id=?', await hashPw(pw), u.id), D.stmt('DELETE FROM sessions WHERE user_id=?', u.id)]);
       } else await purgeUser(D, u.id);
       return json({ ok: true });
@@ -665,8 +670,8 @@ async function route(req, env, url) {
     }
     if (seg[1] === 'repos' && seg[2] && seg[3] && ['feature', 'unfeature', 'delete'].includes(seg[4]) && method === 'POST') {
       const r = await D.first('SELECT r.id, r.private FROM repos r JOIN users u ON u.id=r.owner_id WHERE u.username=? AND r.name=?', seg[2], seg[3]);
-      if (!r) bad('We could not find that repo!', 404);
-      if (seg[4] === 'feature') { if (r.private) bad('Only public repos can be featured!'); await D.run('INSERT OR IGNORE INTO featured(repo_id,created) VALUES(?,?)', r.id, Date.now()); }
+      if (!r) bad('We could not find that repo.', 404);
+      if (seg[4] === 'feature') { if (r.private) bad('Only public repos can be featured.'); await D.run('INSERT OR IGNORE INTO featured(repo_id,created) VALUES(?,?)', r.id, Date.now()); }
       else if (seg[4] === 'unfeature') await D.run('DELETE FROM featured WHERE repo_id=?', r.id);
       else await purgeRepo(D, r.id);
       return json({ ok: true });
@@ -689,7 +694,7 @@ async function route(req, env, url) {
     if (seg[1] === 'announcements' && !seg[2] && method === 'POST') {
       const b = await readJson(req, 1500);
       const text = cleanLine(b.text, 280);
-      if (!text) bad('Write the announcement first!');
+      if (!text) bad('Write the announcement first.');
       const days = Math.min(90, Math.max(0, parseInt(b.days, 10) || 0));
       const r = await D.run('INSERT INTO announcements(text,created,ends) VALUES(?,?,?)', text, Date.now(), days ? Date.now() + days * 864e5 : null);
       return json({ ok: true, id: r.meta.last_row_id });
@@ -701,14 +706,14 @@ async function route(req, env, url) {
   // --- accounts
   if (seg[0] === 'register' && method === 'POST') {
     await rate(D, 'reg:' + ip, 6, 3600);
-    if ((await siteGet(D, 'reg_open', '1')) === '0') bad('New sign-ups are paused for a little while. Please come back soon!', 403);
+    if ((await siteGet(D, 'reg_open', '1')) === '0') bad('New sign-ups are paused for a little while. Please come back soon.', 403);
     const b = await readJson(req, 10000);
     const name = String(b.username || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{2,19}$/i.test(name)) bad('Usernames are 3 to 20 letters, numbers, - or _!');
-    if (RESERVED.has(name.toLowerCase())) bad('That name is saved for the site. Pick another!');
+    if (RESERVED.has(name.toLowerCase())) bad('That name is saved for the site. Pick another.');
     const pw = String(b.password || '');
-    if (pw.length < 8 || pw.length > 200) bad('Passwords need at least 8 characters!');
-    if (await D.first('SELECT 1 AS x FROM users WHERE username=?', name)) bad('That username is taken!', 409);
+    if (pw.length < 8 || pw.length > 200) bad('Passwords need at least 8 characters.');
+    if (await D.first('SELECT 1 AS x FROM users WHERE username=?', name)) bad('That username is taken.', 409);
     const r = await D.run('INSERT INTO users(username,pw,created) VALUES(?,?,?)', name, await hashPw(pw), Date.now());
     const token = await newSession(D, r.meta.last_row_id, 'web');
     return json({ user: { username: name } }, 200, { 'set-cookie': cookie(req, token, 2592000) });
@@ -720,7 +725,7 @@ async function route(req, env, url) {
     await rate(D, 'loginu:' + name.toLowerCase(), 10, 600);
     const row = await D.first('SELECT id, username, pw FROM users WHERE username=?', name);
     const ok = row ? await checkPw(String(b.password || ''), row.pw) : (await hashPw('x'), false);
-    if (!ok) bad('That username or password is not right!', 401);
+    if (!ok) bad('That username or password is not right.', 401);
     const ban = await D.first('SELECT reason FROM bans WHERE user_id=?', row.id);
     if (ban) bad('This account is suspended' + (ban.reason ? ': ' + ban.reason : '') + '.', 403);
     const token = await newSession(D, row.id, 'web');
@@ -736,12 +741,12 @@ async function route(req, env, url) {
   // --- tokens for the mint tool
   if (seg[0] === 'tokens') {
     need();
-    if (user.kind !== 'web') bad('Make tokens from the website!', 403);
+    if (user.kind !== 'web') bad('Make tokens from the website.', 403);
     if (method === 'GET') return json({ tokens: await D.all("SELECT substr(hash,1,12) AS id, name, created FROM sessions WHERE user_id=? AND kind='api' ORDER BY created DESC", user.id) });
     if (method === 'POST') {
       const b = await readJson(req, 2000);
       const n = (await D.first("SELECT COUNT(*) AS n FROM sessions WHERE user_id=? AND kind='api'", user.id)).n;
-      if (n >= 10) bad('You have 10 tokens already. Delete one first!');
+      if (n >= 10) bad('You have 10 tokens already. Delete one first.');
       const token = await newSession(D, user.id, 'api', String(b.name || 'my computer').slice(0, 40));
       return json({ token });
     }
@@ -768,7 +773,7 @@ async function route(req, env, url) {
   }
   if (seg[0] === 'users' && seg[1] && !seg[2] && method === 'GET') {
     const u = await D.first('SELECT id, username, created FROM users WHERE username=?', seg[1]);
-    if (!u) bad('We could not find that person!', 404);
+    if (!u) bad('We could not find that person.', 404);
     const mine = user && user.id === u.id;
     const repos = await D.all(
       `SELECT r.name, r.description, r.updated, r.private, (SELECT COUNT(*) FROM stars s WHERE s.repo_id=r.id) AS stars
@@ -806,7 +811,7 @@ async function route(req, env, url) {
   }
   if (seg[0] === 'users' && seg[1] && (seg[2] === 'followers' || seg[2] === 'following') && method === 'GET') {
     const u = await D.first('SELECT id FROM users WHERE username=?', seg[1]);
-    if (!u) bad('We could not find that person!', 404);
+    if (!u) bad('We could not find that person.', 404);
     const [me, other] = seg[2] === 'followers' ? ['followee', 'follower'] : ['follower', 'followee'];
     return json({ users: await D.all(`SELECT x.username, COALESCE(p.bio,'') AS bio FROM follows f JOIN users x ON x.id=f.${other} LEFT JOIN profiles p ON p.user_id=x.id WHERE f.${me}=? ORDER BY x.username LIMIT 200`, u.id) });
   }
@@ -814,8 +819,8 @@ async function route(req, env, url) {
     need();
     await rate(D, 'follow:' + user.id, 60, 60);
     const u = await D.first('SELECT id FROM users WHERE username=?', seg[1]);
-    if (!u) bad('We could not find that person!', 404);
-    if (u.id === user.id) bad('You cannot follow yourself!');
+    if (!u) bad('We could not find that person.', 404);
+    if (u.id === user.id) bad('You cannot follow yourself.');
     const had = await D.first('SELECT 1 AS x FROM follows WHERE follower=? AND followee=?', user.id, u.id);
     if (had) await D.run('DELETE FROM follows WHERE follower=? AND followee=?', user.id, u.id);
     else { await D.run('INSERT INTO follows(follower,followee) VALUES(?,?)', user.id, u.id); await notify(D, [u.id], user.id, 'follow', null, '', ''); }
@@ -824,7 +829,7 @@ async function route(req, env, url) {
   // --- contributions: a year of what a person did, for the grid on their profile
   if (seg[0] === 'users' && seg[1] && seg[2] === 'activity' && method === 'GET') {
     const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[1]);
-    if (!u) bad('We could not find that person!', 404);
+    if (!u) bad('We could not find that person.', 404);
     const self = user && user.id === u.id ? 1 : 0; // private repos only count for you
     const since = Date.now() - 366 * 864e5;
     const rows = await D.all(
@@ -864,8 +869,8 @@ async function route(req, env, url) {
     await rate(D, 'avatar:' + user.id, 10, 3600);
     const bytes = new Uint8Array(await req.arrayBuffer());
     const mime = sniffImage(bytes);
-    if (!mime) bad('Use a PNG, JPEG or WebP picture!');
-    if (bytes.length > 400 * 1024) bad('That picture is too big. It needs to be under 400 KB!', 413);
+    if (!mime) bad('Use a PNG, JPEG or WebP picture.');
+    if (bytes.length > 400 * 1024) bad('That picture is too big. It needs to be under 400 KB.', 413);
     await D.run('INSERT INTO avatars(user_id,mime,data,updated) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET mime=excluded.mime, data=excluded.data, updated=excluded.updated', user.id, mime, toB64(bytes), Date.now());
     return json({ ok: true });
   }
@@ -915,7 +920,7 @@ async function route(req, env, url) {
 
   if (seg[0] === 'users' && seg[1] && seg[2] === 'starred' && method === 'GET') {
     const u = await D.first('SELECT id, username FROM users WHERE username=?', seg[1]);
-    if (!u) bad('We could not find that person!', 404);
+    if (!u) bad('We could not find that person.', 404);
     const rows = await D.all(
       `SELECT r.name, r.description, r.updated, o.username AS owner, (SELECT COUNT(*) FROM stars x WHERE x.repo_id=r.id) AS stars
        FROM stars s JOIN repos r ON r.id=s.repo_id JOIN users o ON o.id=r.owner_id WHERE s.user_id=? AND r.private=0 ORDER BY r.updated DESC LIMIT 100`, u.id);
@@ -928,14 +933,17 @@ async function route(req, env, url) {
     await rate(D, 'repo:' + user.id, 30, 3600);
     const b = await readJson(req, 5000);
     const name = String(b.name || '').trim();
-    if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
+    if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60).');
+    const license = licenseOf(b.license);
+    if (!license) bad(NEED_LICENSE);
     const count = (await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n;
-    if (count >= 50) bad('That is 50 repos already, which is the limit for now!');
-    if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo with that name!', 409);
+    if (count >= 50) bad('That is 50 repos already, which is the limit for now.');
+    if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo with that name.', 409);
     const now = Date.now();
     const made = await D.run('INSERT INTO repos(owner_id,name,description,private,created,updated) VALUES(?,?,?,?,?,?)', user.id, name, String(b.description || '').slice(0, 200), b.private ? 1 : 0, now, now);
     await D.batch(DEFAULT_LABELS.map(([n, c, d]) => D.stmt('INSERT OR IGNORE INTO labels(repo_id,name,color,description) VALUES(?,?,?,?)', made.meta.last_row_id, n, c, d)));
-    return json({ owner: user.username, name });
+    await setSetting(D, made.meta.last_row_id, 'license', license);
+    return json({ owner: user.username, name, license });
   }
 
   // --- one repo
@@ -943,11 +951,11 @@ async function route(req, env, url) {
     const repo = await getRepo(D, seg[1], seg[2], user, false);
     const action = seg[3] || '';
     const asOwner = () => {
-      if (!repo.isOwner) bad(user ? 'Only the owner can change this repo!' : 'Log in first!', user ? 403 : 401);
+      if (!repo.isOwner) bad(user ? 'Only the owner can change this repo.' : 'Log in first.', user ? 403 : 401);
     };
     const asWriter = () => {
-      if (!repo.isWriter) bad(user ? 'Only the owner and collaborators can change this repo!' : 'Log in first!', user ? 403 : 401);
-      if (repo.archived) bad('This repo is archived, so it is read-only!', 403);
+      if (!repo.isWriter) bad(user ? 'Only the owner and collaborators can change this repo.' : 'Log in first.', user ? 403 : 401);
+      if (repo.archived) bad('This repo is archived, so it is read-only.', 403);
     };
 
     if (!action && method === 'GET') {
@@ -970,15 +978,16 @@ async function route(req, env, url) {
       let newName = repo.name;
       if (b.name !== undefined && String(b.name).trim() !== repo.name) {
         newName = String(b.name).trim();
-        if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(newName) || newName.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
-        if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=? AND id != ?', repo.owner_id, newName, repo.id)) bad('You already have a repo with that name!', 409);
+        if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(newName) || newName.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60).');
+        if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=? AND id != ?', repo.owner_id, newName, repo.id)) bad('You already have a repo with that name.', 409);
       }
       await D.run('UPDATE repos SET name=?, description=?, private=? WHERE id=?', newName, String(b.description ?? repo.description).slice(0, 200), b.private === undefined ? repo.private : b.private ? 1 : 0, repo.id);
       if (b.defaultLine !== undefined) {
-        if (!(await lineHead(D, repo.id, String(b.defaultLine)))) bad('That line does not exist yet!');
+        if (!(await lineHead(D, repo.id, String(b.defaultLine)))) bad('That line does not exist yet.');
         await setSetting(D, repo.id, 'defaultLine', String(b.defaultLine));
       }
       for (const k of ['archived', 'template', 'issues']) if (b[k] !== undefined) await setSetting(D, repo.id, k, b[k] ? '1' : '0');
+      if (b.license !== undefined) { const lic = licenseOf(b.license); if (!lic) bad(NEED_LICENSE); await setSetting(D, repo.id, 'license', lic); }
       if (b.website !== undefined) {
         const w = String(b.website || '').trim();
         if (w && !/^https?:\/\/[^\s<>"']{3,200}$/i.test(w)) bad('The website needs to start with http:// or https://!');
@@ -1013,13 +1022,13 @@ async function route(req, env, url) {
     }
     if (action === 'saves' && seg[4] && method === 'GET') {
       const s = await D.first('SELECT id,parent,message,author,time,tree FROM saves WHERE repo_id=? AND id=?', repo.id, seg[4]);
-      if (!s) bad('We could not find that save!', 404);
+      if (!s) bad('We could not find that save.', 404);
       return json({ save: { ...s, tree: JSON.parse(s.tree) } });
     }
     if (action === 'blob' && seg[4] && method === 'GET') {
-      if (!/^[a-f0-9]{64}$/.test(seg[4])) bad('Bad fingerprint!');
+      if (!/^[a-f0-9]{64}$/.test(seg[4])) bad('Bad fingerprint.');
       const b = await D.first('SELECT b.enc, b.content, b.size FROM blobs b JOIN repo_blobs rb ON rb.hash=b.hash WHERE rb.repo_id=? AND b.hash=?', repo.id, seg[4]);
-      if (!b) bad('We could not find that file!', 404);
+      if (!b) bad('We could not find that file.', 404);
       return json(b);
     }
 
@@ -1041,47 +1050,50 @@ async function route(req, env, url) {
       await rate(D, 'write:' + user.id, 600, 3600);
       const b = await readJson(req, 5 * 1024 * 1024);
       const entries = Object.entries(b.blobs && typeof b.blobs === 'object' ? b.blobs : {});
-      if (entries.length > 200) bad('Send files in smaller groups!');
+      if (entries.length > 200) bad('Send files in smaller groups.');
       const list = [];
       for (const [hash, blob] of entries) {
-        if (!/^[a-f0-9]{64}$/.test(hash)) bad('Bad fingerprint!');
+        if (!/^[a-f0-9]{64}$/.test(hash)) bad('Bad fingerprint.');
         const bytes = blobBytes(blob);
-        if (bytes.length > MAX_BLOB) bad('One of those files is over 1 MB, which is the limit for now!', 413);
-        if ((await sha256(bytes)) !== hash) bad('A file did not match its fingerprint!');
+        if (bytes.length > MAX_BLOB) bad('One of those files is over 1 MB, which is the limit for now.', 413);
+        if ((await sha256(bytes)) !== hash) bad('A file did not match its fingerprint.');
         list.push(D.stmt('INSERT OR IGNORE INTO blobs(hash,enc,content,size) VALUES(?,?,?,?)', hash, blob.enc, blob.content, bytes.length));
         list.push(D.stmt('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) VALUES(?,?)', repo.id, hash));
       }
       await D.batch(list);
       return json({ stored: entries.length });
     }
+    // a repo without a license cannot take new saves until its owner picks one
+    const requireLicense = async () => { if (!(await repoSettingsOf(D, repo.id)).license) bad('This repo has no license yet. The owner needs to pick CC0-1.0 or Unlicense in the repo settings before new saves can be added.', 403); };
     if (action === 'send' && method === 'POST') {
       asWriter();
+      await requireLicense();
       await rate(D, 'write:' + user.id, 600, 3600);
       const b = await readJson(req, 4 * 1024 * 1024);
       const line = b.line || 'main';
-      if (!validLine(line)) bad('Line names are letters, numbers, . - _ and / (up to 50)!');
+      if (!validLine(line)) bad('Line names are letters, numbers, . - _ and / (up to 50).');
       const saves = Array.isArray(b.saves) ? b.saves : [];
-      if (!saves.length || saves.length > 300) bad('Send between 1 and 300 saves at a time!');
+      if (!saves.length || saves.length > 300) bad('Send between 1 and 300 saves at a time.');
       const head = await lineHead(D, repo.id, line);
-      if ((b.expect || null) !== (head || null)) bad('This line has newer saves than you know about. Run "mint get" first!', 409);
+      if ((b.expect || null) !== (head || null)) bad('This line has newer saves than you know about. Run "mint get" first.', 409);
       const stmts = [];
       const known = new Set();
       let prev = null;
       for (let i = 0; i < saves.length; i++) {
         const s = saves[i];
-        if (!s || typeof s !== 'object') bad('Bad save!');
-        if (typeof s.message !== 'string' || !s.message.trim() || s.message.length > 500) bad('Every save needs a short message!');
-        if (s.author !== user.username) bad('Saves must carry your own username (' + user.username + ')!');
-        if (!Number.isInteger(s.time) || s.time > Date.now() + 864e5 || s.time < 0) bad('That save has a strange time on it!');
+        if (!s || typeof s !== 'object') bad('Bad save.');
+        if (typeof s.message !== 'string' || !s.message.trim() || s.message.length > 500) bad('Every save needs a short message.');
+        if (s.author !== user.username) bad('Saves must carry your own username (' + user.username + ').');
+        if (!Number.isInteger(s.time) || s.time > Date.now() + 864e5 || s.time < 0) bad('That save has a strange time on it.');
         checkTree(s.tree);
-        if ((await sha256(canonSave(s))) !== s.id) bad('A save did not match its fingerprint!');
+        if ((await sha256(canonSave(s))) !== s.id) bad('A save did not match its fingerprint.');
         if (i === 0) {
           if (head) {
-            if (s.parent !== head) bad('The first save must come right after the newest one on this line!', 409);
+            if (s.parent !== head) bad('The first save must come right after the newest one on this line.', 409);
           } else if (s.parent) {
-            if (!(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=? AND id=?', repo.id, s.parent))) bad('That save starts from one this repo does not have!');
+            if (!(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=? AND id=?', repo.id, s.parent))) bad('That save starts from one this repo does not have.');
           }
-        } else if (s.parent !== prev) bad('Saves must come in order, each one after the last!');
+        } else if (s.parent !== prev) bad('Saves must come in order, each one after the last.');
         prev = s.id;
         known.add(s.id);
         stmts.push(D.stmt('INSERT OR IGNORE INTO saves(repo_id,id,parent,message,author,time,tree) VALUES(?,?,?,?,?,?,?)', repo.id, s.id, s.parent || null, s.message, s.author, s.time, JSON.stringify(s.tree)));
@@ -1091,7 +1103,7 @@ async function route(req, env, url) {
       for (let i = 0; i < wanted.length; i += 90) {
         const part = wanted.slice(i, i + 90);
         const rows = await D.all(`SELECT hash FROM repo_blobs WHERE repo_id=? AND hash IN (${part.map(() => '?').join(',')})`, repo.id, ...part);
-        if (rows.length !== part.length) bad('Some files have not been uploaded yet!');
+        if (rows.length !== part.length) bad('Some files have not been uploaded yet.');
       }
       await D.batch(stmts);
       await moveLine(D, repo.id, line, head, prev);
@@ -1100,10 +1112,11 @@ async function route(req, env, url) {
     }
     if (action === 'edit' && method === 'POST') {
       asWriter();
+      await requireLicense();
       await rate(D, 'write:' + user.id, 600, 3600);
       const b = await readJson(req, 3 * 1024 * 1024);
       const line = b.line || 'main';
-      if (!validLine(line)) bad('Bad line name!');
+      if (!validLine(line)) bad('Bad line name.');
       // one file (path + content, or path + remove) or several (files: [{ path, content }])
       const changes = Array.isArray(b.files) ? b.files.slice(0, 20) : [{ path: b.path, content: b.content, remove: b.remove }];
       const head = await lineHead(D, repo.id, line);
@@ -1114,21 +1127,21 @@ async function route(req, env, url) {
       }
       const stmts = [];
       for (const c of changes) {
-        if (!c || !validPath(c.path)) bad('That is not a good file path!');
+        if (!c || !validPath(c.path)) bad('That is not a good file path.');
         if (c.remove) {
-          if (!(c.path in tree)) bad('That file is not in this save!', 404);
+          if (!(c.path in tree)) bad('That file is not in this save.', 404);
           delete tree[c.path];
         } else {
-          if (typeof c.content !== 'string') bad('Send the file text!');
+          if (typeof c.content !== 'string') bad('Send the file text.');
           const bytes = enc.encode(c.content);
-          if (bytes.length > MAX_BLOB) bad('Files over 1 MB are not allowed for now!', 413);
+          if (bytes.length > MAX_BLOB) bad('Files over 1 MB are not allowed for now.', 413);
           const hash = await sha256(bytes);
           tree[c.path] = hash;
           stmts.push(D.stmt('INSERT OR IGNORE INTO blobs(hash,enc,content,size) VALUES(?,?,?,?)', hash, 'utf8', c.content, bytes.length));
           stmts.push(D.stmt('INSERT OR IGNORE INTO repo_blobs(repo_id,hash) VALUES(?,?)', repo.id, hash));
         }
       }
-      if (Object.keys(tree).length > MAX_FILES) bad('Too many files!');
+      if (Object.keys(tree).length > MAX_FILES) bad('Too many files.');
       const first = changes[0];
       const message = String(b.message || (changes.length > 1 ? 'Update ' + changes.length + ' files' : first.remove ? 'Remove ' + first.path : 'Update ' + first.path)).trim().slice(0, 500) || 'Update';
       const save = { parent: head || '', message, author: user.username, time: Date.now(), tree };
@@ -1146,14 +1159,18 @@ async function route(req, env, url) {
       await rate(D, 'fork:' + user.id, 10, 3600);
       const b = await readJson(req, 1000);
       const name = String(b.name || repo.name).trim();
-      if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
-      if (!(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=?', repo.id))) bad('That repo is empty, so there is nothing to fork!');
-      if ((await D.first('SELECT COUNT(*) AS n FROM saves WHERE repo_id=?', repo.id)).n > 20000) bad('That repo is too big to fork for now!');
-      if ((await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n >= 50) bad('That is 50 repos already, which is the limit for now!');
-      if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo called ' + name + '. Pick another name!', 409);
+      if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60).');
+      if (!(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=?', repo.id))) bad('That repo is empty, so there is nothing to fork.');
+      if ((await D.first('SELECT COUNT(*) AS n FROM saves WHERE repo_id=?', repo.id)).n > 20000) bad('That repo is too big to fork for now.');
+      // a fork keeps the license of the repo it came from (an old repo with none needs one chosen now)
+      const forkLicense = (await repoSettingsOf(D, repo.id)).license || licenseOf(b.license);
+      if (!forkLicense) bad(NEED_LICENSE);
+      if ((await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n >= 50) bad('That is 50 repos already, which is the limit for now.');
+      if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo called ' + name + '. Pick another name.', 409);
       const now = Date.now();
       const r = await D.run('INSERT INTO repos(owner_id,name,description,private,created,updated) VALUES(?,?,?,?,?,?)', user.id, name, repo.description, repo.private, now, now);
       const nid = r.meta.last_row_id;
+      await setSetting(D, nid, 'license', forkLicense);
       await D.batch([
         D.stmt('INSERT INTO saves(repo_id,id,parent,message,author,time,tree) SELECT ?,id,parent,message,author,time,tree FROM saves WHERE repo_id=?', nid, repo.id),
         D.stmt('INSERT INTO refs(repo_id,name,head) SELECT ?,name,head FROM refs WHERE repo_id=?', nid, repo.id),
@@ -1173,10 +1190,10 @@ async function route(req, env, url) {
       asWriter();
       const b = await readJson(req, 2000);
       const mname = String(b.name || '').trim();
-      if (!MARK_RE.test(mname)) bad('Mark names are letters, numbers, . - and _ (up to 40), like v1.0!');
+      if (!MARK_RE.test(mname)) bad('Mark names are letters, numbers, . - and _ (up to 40), like v1.0.');
       const line = b.line || 'main';
       const target = b.save || (await lineHead(D, repo.id, line));
-      if (!target || !(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=? AND id=?', repo.id, target))) bad('That save is not in this repo!', 404);
+      if (!target || !(await D.first('SELECT 1 AS x FROM saves WHERE repo_id=? AND id=?', repo.id, target))) bad('That save is not in this repo.', 404);
       if (await D.first('SELECT 1 AS x FROM marks WHERE repo_id=? AND name=?', repo.id, mname)) bad('There is already a mark called ' + mname + '!', 409);
       await D.run('INSERT INTO marks(repo_id,name,save_id,message,created) VALUES(?,?,?,?,?)', repo.id, mname, target, cleanLine(b.message, 200), Date.now());
       return json({ ok: true, save: target });
@@ -1226,10 +1243,10 @@ async function route(req, env, url) {
     if (action === 'issues' && !seg[4] && method === 'POST') {
       need();
       await rate(D, 'issue:' + user.id, 20, 3600);
-      if (!(await repoSettingsOf(D, repo.id)).issues) bad('Issues are turned off for this repo!', 403);
+      if (!(await repoSettingsOf(D, repo.id)).issues) bad('Issues are turned off for this repo.', 403);
       const b = await readJson(req, 12000);
       const title = cleanLine(b.title, 120);
-      if (!title) bad('Give the issue a title!');
+      if (!title) bad('Give the issue a title.');
       const body = cleanText(b.body, 5000);
       const now = Date.now();
       await D.run('INSERT INTO issues(repo_id,number,user_id,title,body,state,created,updated) SELECT ?, COALESCE(MAX(number),0)+1, ?, ?, ?, \'open\', ?, ? FROM issues WHERE repo_id=?', repo.id, user.id, title, body, now, now, repo.id);
@@ -1243,7 +1260,7 @@ async function route(req, env, url) {
     if (action === 'issues' && seg[4]) {
       const num = parseInt(seg[4], 10);
       const iss = Number.isInteger(num) && (await D.first('SELECT i.id, i.number, i.title, i.body, i.state, i.created, i.updated, i.user_id, u.username AS author FROM issues i JOIN users u ON u.id=i.user_id WHERE i.repo_id=? AND i.number=?', repo.id, num));
-      if (!iss) bad('We could not find that issue!', 404);
+      if (!iss) bad('We could not find that issue.', 404);
       const canManage = !!user && (repo.isWriter || user.id === iss.user_id);
       if (!seg[5] && method === 'GET') {
         const comments = await D.all('SELECT c.id, c.body, c.created, u.username AS author FROM issue_comments c JOIN users u ON u.id=c.user_id WHERE c.issue_id=? ORDER BY c.id', iss.id);
@@ -1257,7 +1274,7 @@ async function route(req, env, url) {
         await rate(D, 'comment:' + user.id, 60, 3600);
         const b = await readJson(req, 8000);
         const body = cleanText(b.body, 3000);
-        if (!body) bad('Write something first!');
+        if (!body) bad('Write something first.');
         const now = Date.now();
         await D.batch([D.stmt('INSERT INTO issue_comments(issue_id,user_id,body,created) VALUES(?,?,?,?)', iss.id, user.id, body, now), D.stmt('UPDATE issues SET updated=? WHERE id=?', now, iss.id)]);
         const aud = await audience(D, repo);
@@ -1268,7 +1285,7 @@ async function route(req, env, url) {
       }
       if (!seg[5] && method === 'PATCH') {
         need();
-        if (!canManage) bad('Only the author, the owner and collaborators can change this issue!', 403);
+        if (!canManage) bad('Only the author, the owner and collaborators can change this issue.', 403);
         const b = await readJson(req, 12000);
         const state = b.state === undefined ? iss.state : b.state === 'closed' ? 'closed' : 'open';
         const title = b.title === undefined ? iss.title : cleanLine(b.title, 120) || iss.title;
@@ -1291,30 +1308,30 @@ async function route(req, env, url) {
     }
     if (action === 'labels' && seg[4] === 'defaults' && method === 'POST') {
       need();
-      if (!repo.isWriter) bad('Only the owner and collaborators can change labels!', 403);
+      if (!repo.isWriter) bad('Only the owner and collaborators can change labels.', 403);
       await D.batch(DEFAULT_LABELS.map(([n, c, d]) => D.stmt('INSERT OR IGNORE INTO labels(repo_id,name,color,description) VALUES(?,?,?,?)', repo.id, n, c, d)));
       return json({ ok: true });
     }
     if (action === 'labels' && !seg[4] && method === 'POST') {
       need();
-      if (!repo.isWriter) bad('Only the owner and collaborators can change labels!', 403);
+      if (!repo.isWriter) bad('Only the owner and collaborators can change labels.', 403);
       const b = await readJson(req, 1000);
       const name = cleanLine(b.name, 30);
-      if (!name) bad('Give the label a name!');
-      if (!/^#[0-9a-fA-F]{6}$/.test(b.color || '')) bad('Pick a color like #2fc596!');
-      if ((await D.first('SELECT COUNT(*) AS n FROM labels WHERE repo_id=?', repo.id)).n >= 40) bad('A repo can have 40 labels!');
-      if (await D.first('SELECT 1 AS x FROM labels WHERE repo_id=? AND name=?', repo.id, name)) bad('That label already exists!', 409);
+      if (!name) bad('Give the label a name.');
+      if (!/^#[0-9a-fA-F]{6}$/.test(b.color || '')) bad('Pick a color like #2fc596.');
+      if ((await D.first('SELECT COUNT(*) AS n FROM labels WHERE repo_id=?', repo.id)).n >= 40) bad('A repo can have 40 labels.');
+      if (await D.first('SELECT 1 AS x FROM labels WHERE repo_id=? AND name=?', repo.id, name)) bad('That label already exists.', 409);
       await D.run('INSERT INTO labels(repo_id,name,color,description) VALUES(?,?,?,?)', repo.id, name, b.color, cleanLine(b.description, 100));
       return json({ ok: true });
     }
     if (action === 'labels' && seg[4] && (method === 'PATCH' || method === 'DELETE')) {
       need();
-      if (!repo.isWriter) bad('Only the owner and collaborators can change labels!', 403);
+      if (!repo.isWriter) bad('Only the owner and collaborators can change labels.', 403);
       const l = await D.first('SELECT id, name, color, description FROM labels WHERE repo_id=? AND name=?', repo.id, seg[4]);
-      if (!l) bad('We could not find that label!', 404);
+      if (!l) bad('We could not find that label.', 404);
       if (method === 'DELETE') { await D.batch([D.stmt('DELETE FROM issue_labels WHERE label_id=?', l.id), D.stmt('DELETE FROM labels WHERE id=?', l.id)]); return json({ ok: true }); }
       const b = await readJson(req, 1000);
-      const color = b.color === undefined ? l.color : /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : bad('Pick a color like #2fc596!');
+      const color = b.color === undefined ? l.color : /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : bad('Pick a color like #2fc596.');
       await D.run('UPDATE labels SET name=?, color=?, description=? WHERE id=?', cleanLine(b.name ?? l.name, 30) || l.name, color, cleanLine(b.description ?? l.description, 100), l.id);
       return json({ ok: true });
     }
@@ -1325,15 +1342,15 @@ async function route(req, env, url) {
       await rate(D, 'react:' + user.id, 120, 3600);
       const b = await readJson(req, 500);
       const kind = b.kind, id = parseInt(b.id, 10);
-      if (!['issue', 'issue_comment', 'pr', 'pr_comment'].includes(kind) || !Number.isInteger(id)) bad('That cannot be reacted to!');
-      if (!REACTIONS.includes(b.emoji)) bad('Pick one of the reactions!');
+      if (!['issue', 'issue_comment', 'pr', 'pr_comment'].includes(kind) || !Number.isInteger(id)) bad('That cannot be reacted to.');
+      if (!REACTIONS.includes(b.emoji)) bad('Pick one of the reactions.');
       const owns = {
         issue: 'SELECT 1 AS x FROM issues WHERE id=? AND repo_id=?',
         issue_comment: 'SELECT 1 AS x FROM issue_comments c JOIN issues i ON i.id=c.issue_id WHERE c.id=? AND i.repo_id=?',
         pr: 'SELECT 1 AS x FROM prs WHERE id=? AND repo_id=?',
         pr_comment: 'SELECT 1 AS x FROM pr_comments c JOIN prs p ON p.id=c.pr_id WHERE c.id=? AND p.repo_id=?',
       }[kind];
-      if (!(await D.first(owns, id, repo.id))) bad('We could not find that!', 404);
+      if (!(await D.first(owns, id, repo.id))) bad('We could not find that.', 404);
       const had = await D.first('SELECT 1 AS x FROM reactions WHERE kind=? AND target_id=? AND user_id=? AND emoji=?', kind, id, user.id, b.emoji);
       if (had) await D.run('DELETE FROM reactions WHERE kind=? AND target_id=? AND user_id=? AND emoji=?', kind, id, user.id, b.emoji);
       else await D.run('INSERT INTO reactions(kind,target_id,user_id,emoji) VALUES(?,?,?,?)', kind, id, user.id, b.emoji);
@@ -1354,7 +1371,7 @@ async function route(req, env, url) {
       asOwner();
       const b = await readJson(req, 1000);
       const list = [...new Set((Array.isArray(b.topics) ? b.topics : []).map((t) => String(t).toLowerCase().trim().replace(/\s+/g, '-')))].slice(0, 8);
-      if (list.some((t) => !TOPIC_RE.test(t))) bad('Topics are 2 to 24 letters, numbers and dashes!');
+      if (list.some((t) => !TOPIC_RE.test(t))) bad('Topics are 2 to 24 letters, numbers and dashes.');
       await D.batch([D.stmt('DELETE FROM repo_topics WHERE repo_id=?', repo.id), ...list.map((t) => D.stmt('INSERT INTO repo_topics(repo_id,topic) VALUES(?,?)', repo.id, t))]);
       return json({ topics: list });
     }
@@ -1362,18 +1379,21 @@ async function route(req, env, url) {
       need();
       await rate(D, 'fork:' + user.id, 10, 3600);
       const st = await repoSettingsOf(D, repo.id);
-      if (!st.template && !repo.isOwner) bad('That repo is not a template!', 403);
+      if (!st.template && !repo.isOwner) bad('That repo is not a template.', 403);
       const b = await readJson(req, 1500);
       const name = String(b.name || '').trim();
-      if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60)!');
-      if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo with that name!', 409);
-      if ((await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n >= 50) bad('That is 50 repos already, which is the limit for now!');
+      if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,59}$/.test(name) || name.endsWith('.git')) bad('Repo names are letters, numbers, . - or _ (up to 60).');
+      if (await D.first('SELECT 1 AS x FROM repos WHERE owner_id=? AND name=?', user.id, name)) bad('You already have a repo with that name.', 409);
+      if ((await D.first('SELECT COUNT(*) AS n FROM repos WHERE owner_id=?', user.id)).n >= 50) bad('That is 50 repos already, which is the limit for now.');
+      const tplLicense = licenseOf(b.license) || st.license;
+      if (!tplLicense) bad(NEED_LICENSE);
       const head = await lineHead(D, repo.id, st.defaultLine);
-      if (!head) bad('That template has no files yet!');
+      if (!head) bad('That template has no files yet.');
       const tree = JSON.parse((await D.first('SELECT tree FROM saves WHERE repo_id=? AND id=?', repo.id, head)).tree);
       const now = Date.now();
       const r = await D.run('INSERT INTO repos(owner_id,name,description,private,created,updated) VALUES(?,?,?,?,?,?)', user.id, name, cleanLine(b.description ?? repo.description, 200), b.private ? 1 : 0, now, now);
       const nid = r.meta.last_row_id;
+      await setSetting(D, nid, 'license', tplLicense);
       const hashes = [...new Set(Object.values(tree))];
       for (let i = 0; i < hashes.length; i += 80) {
         const part = hashes.slice(i, i + 80);
@@ -1418,7 +1438,7 @@ async function route(req, env, url) {
     // --- blame: which save wrote each line
     if ((action === 'blame' || action === 'record') && method === 'GET') {
       const path = url.searchParams.get('path') || '';
-      if (!validPath(path)) bad('That is not a good file path!');
+      if (!validPath(path)) bad('That is not a good file path.');
       await rate(D, 'blame:' + (user ? user.id : req.headers.get('cf-connecting-ip') || 'x'), 30, 600);
       const head = url.searchParams.get('at') || (await lineHead(D, repo.id, url.searchParams.get('line') || 'main'));
       const list = (await chain(D, repo.id, head, 160, true)).map((x) => ({ ...x, tree: JSON.parse(x.tree) }));
@@ -1428,7 +1448,7 @@ async function route(req, env, url) {
         const before = list[i + 1] ? list[i + 1].tree[path] : undefined;
         if (now !== before && now) versions.push({ save: list[i], hash: now });
       }
-      if (!versions.length) bad('That file is not in this save!', 404);
+      if (!versions.length) bad('That file is not in this save.', 404);
       const texts = new Map();
       const need2 = [...new Set(versions.map((v) => v.hash))];
       for (let i = 0; i < need2.length; i += 60) {
@@ -1441,7 +1461,7 @@ async function route(req, env, url) {
         const t = texts.get(v.hash);
         if (t === null || t === undefined) return;
         const cur = textLines(t);
-        if (cur.length > 3000) bad('That file is too long for blame!');
+        if (cur.length > 3000) bad('That file is too long for blame.');
         const ops = diffOps(prev, cur);
         const next = [];
         if (!ops) cur.forEach(() => next.push(vi));
@@ -1476,7 +1496,7 @@ async function route(req, env, url) {
     const resolveSource = async (b) => {
       if (!b.sourceOwner || (b.sourceOwner === repo.owner && b.sourceRepo === repo.name)) return repo;
       const src = await getRepo(D, String(b.sourceOwner), String(b.sourceRepo || ''), user, false);
-      if (src.id !== repo.id && !(await D.first('SELECT 1 AS x FROM forks WHERE repo_id=? AND parent_id=?', src.id, repo.id))) bad('Pull requests can come from this repo or from a fork of it!');
+      if (src.id !== repo.id && !(await D.first('SELECT 1 AS x FROM forks WHERE repo_id=? AND parent_id=?', src.id, repo.id))) bad('Pull requests can come from this repo or from a fork of it.');
       return src;
     };
     if (action === 'compare' && method === 'GET') {
@@ -1502,17 +1522,17 @@ async function route(req, env, url) {
       await rate(D, 'pr:' + user.id, 20, 3600);
       const b = await readJson(req, 12000);
       const title = cleanLine(b.title, 120);
-      if (!title) bad('Give the pull request a title!');
+      if (!title) bad('Give the pull request a title.');
       const src = await resolveSource(b);
-      if (src.id === repo.id && !repo.isWriter) bad('Only the owner and collaborators can open a pull request inside this repo. Fork it first!', 403);
-      if (src.id !== repo.id && src.owner_id !== user.id && !src.isWriter) bad('You can only open a pull request from a repo you can write to!', 403);
+      if (src.id === repo.id && !repo.isWriter) bad('Only the owner and collaborators can open a pull request inside this repo. Fork it first.', 403);
+      if (src.id !== repo.id && src.owner_id !== user.id && !src.isWriter) bad('You can only open a pull request from a repo you can write to.', 403);
       const targetLine = String(b.target || 'main'), sourceLine = String(b.source || 'main');
-      if (!validLine(targetLine) || !validLine(sourceLine)) bad('Bad line name!');
-      if (src.id === repo.id && sourceLine === targetLine) bad('Pick two different lines!');
+      if (!validLine(targetLine) || !validLine(sourceLine)) bad('Bad line name.');
+      if (src.id === repo.id && sourceLine === targetLine) bad('Pick two different lines.');
       const a = await analyze(D, repo, targetLine, src, sourceLine);
       if (a.error) bad(a.error);
-      if (a.upToDate) bad('Everything on that line is already in "' + targetLine + '", so there is nothing to merge!');
-      if ((await D.first("SELECT COUNT(*) AS n FROM prs WHERE repo_id=? AND user_id=? AND state='open'", repo.id, user.id)).n >= 20) bad('You already have 20 open pull requests here!');
+      if (a.upToDate) bad('Everything on that line is already in "' + targetLine + '", so there is nothing to merge.');
+      if ((await D.first("SELECT COUNT(*) AS n FROM prs WHERE repo_id=? AND user_id=? AND state='open'", repo.id, user.id)).n >= 20) bad('You already have 20 open pull requests here.');
       const body = cleanText(b.body, 5000);
       const now = Date.now();
       await D.run("INSERT INTO prs(repo_id,number,user_id,title,body,state,source_repo_id,source_line,target_line,head_save,base_save,created,updated) SELECT ?, COALESCE(MAX(number),0)+1, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ? FROM prs WHERE repo_id=?", repo.id, user.id, title, body, src.id, sourceLine, targetLine, a.S, a.base, now, now, repo.id);
@@ -1523,7 +1543,7 @@ async function route(req, env, url) {
     if (action === 'prs' && seg[4]) {
       const num = parseInt(seg[4], 10);
       const pr = Number.isInteger(num) && (await D.first('SELECT p.*, u.username AS author FROM prs p JOIN users u ON u.id=p.user_id WHERE p.repo_id=? AND p.number=?', repo.id, num));
-      if (!pr) bad('We could not find that pull request!', 404);
+      if (!pr) bad('We could not find that pull request.', 404);
       const srcRow = await D.first('SELECT r.id, r.name, r.owner_id, u.username AS owner FROM repos r JOIN users u ON u.id=r.owner_id WHERE r.id=?', pr.source_repo_id);
       const canManage = !!user && (repo.isWriter || user.id === pr.user_id);
       const sourceLabel = srcRow ? (srcRow.id === repo.id ? '' : srcRow.owner + '/' + srcRow.name + ':') + pr.source_line : 'a deleted repo';
@@ -1568,9 +1588,9 @@ async function route(req, env, url) {
         const tb = await treeAt(D, repo.id, pr.base_save);
         const ts = srcRow ? await treeAt(D, srcRow.id, pr.head_save) : {};
         const hash = seg[6];
-        if (!Object.values(tb).includes(hash) && !Object.values(ts).includes(hash)) bad('That file is not in this pull request!', 404);
+        if (!Object.values(tb).includes(hash) && !Object.values(ts).includes(hash)) bad('That file is not in this pull request.', 404);
         const bl = await D.first('SELECT enc, content, size FROM blobs WHERE hash=?', hash);
-        if (!bl) bad('We could not find that file!', 404);
+        if (!bl) bad('We could not find that file.', 404);
         return json(bl);
       }
       if (seg[5] === 'comments' && method === 'POST') {
@@ -1579,9 +1599,9 @@ async function route(req, env, url) {
         const b = await readJson(req, 8000);
         const kind = ['comment', 'approve', 'changes'].includes(b.kind) ? b.kind : 'comment';
         const body = cleanText(b.body, 3000);
-        if (kind !== 'approve' && !body) bad('Write something first!');
-        if (kind !== 'comment' && user.id === pr.user_id) bad('You cannot review your own pull request!');
-        if (kind !== 'comment' && !repo.isWriter) bad('Only the owner and collaborators can approve or ask for changes!', 403);
+        if (kind !== 'approve' && !body) bad('Write something first.');
+        if (kind !== 'comment' && user.id === pr.user_id) bad('You cannot review your own pull request.');
+        if (kind !== 'comment' && !repo.isWriter) bad('Only the owner and collaborators can approve or ask for changes.', 403);
         await D.run('INSERT INTO pr_comments(pr_id,user_id,body,kind,created) VALUES(?,?,?,?,?)', pr.id, user.id, body, kind, Date.now());
         await D.run('UPDATE prs SET updated=? WHERE id=?', Date.now(), pr.id);
         const aud = await audience(D, repo);
@@ -1591,8 +1611,8 @@ async function route(req, env, url) {
       }
       if (!seg[5] && method === 'PATCH') {
         need();
-        if (!canManage) bad('Only the author, the owner and collaborators can change this pull request!', 403);
-        if (pr.state === 'merged') bad('That pull request is already merged!');
+        if (!canManage) bad('Only the author, the owner and collaborators can change this pull request.', 403);
+        if (pr.state === 'merged') bad('That pull request is already merged.');
         const b = await readJson(req, 12000);
         const state = b.state === undefined ? pr.state : b.state === 'closed' ? 'closed' : 'open';
         await D.run('UPDATE prs SET state=?, title=?, body=?, updated=? WHERE id=?', state, b.title === undefined ? pr.title : cleanLine(b.title, 120) || pr.title, b.body === undefined ? pr.body : cleanText(b.body, 5000), Date.now(), pr.id);
@@ -1616,17 +1636,17 @@ async function route(req, env, url) {
         asWriter();
         const b = await readJson(req, 4000);
         const into = String(b.into || '');
-        if (!validLine(into)) bad('Pick a line to knife it into!');
-        if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line. Use Spoon for the main line!');
-        if (!(await lineHead(D, repo.id, into))) bad('That line does not exist yet!');
-        if (srcRow && srcRow.id === repo.id && into === pr.source_line) bad('A pull request cannot be knifed into its own line!');
+        if (!validLine(into)) bad('Pick a line to knife it into.');
+        if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line. Use Spoon for the main line.');
+        if (!(await lineHead(D, repo.id, into))) bad('That line does not exist yet.');
+        if (srcRow && srcRow.id === repo.id && into === pr.source_line) bad('A pull request cannot be knifed into its own line.');
         return await mergePr(D, repo, pr, srcRow, user, b, 'knife', into);
       }
       // what a Spoon or a Knife into a line would do, before anyone presses the button
       if (seg[5] === 'preview' && method === 'GET') {
         const into = url.searchParams.get('into') || (await repoSettingsOf(D, repo.id)).defaultLine;
-        if (!validLine(into)) bad('Bad line name!');
-        if (!srcRow) return json({ error: 'The repo this came from is gone!' });
+        if (!validLine(into)) bad('Bad line name.');
+        if (!srcRow) return json({ error: 'The repo this came from is gone.' });
         const a = await analyze(D, repo, into, srcRow, pr.source_line);
         if (a.error) return json({ error: a.error });
         const conflicts = a.fastForward || a.upToDate ? [] : mergeTrees(await treeAt(D, repo.id, a.base), await treeAt(D, repo.id, a.T), await treeAt(D, srcRow.id, a.S), {}).conflicts;
@@ -1641,15 +1661,15 @@ async function route(req, env, url) {
       await rate(D, 'knife:' + user.id, 60, 3600);
       const b = await readJson(req, 4000);
       const src = await resolveSource(b);
-      if (src.id !== repo.id && src.owner_id !== user.id && !src.isWriter) bad('You can only knife from a repo you can write to!', 403);
+      if (src.id !== repo.id && src.owner_id !== user.id && !src.isWriter) bad('You can only knife from a repo you can write to.', 403);
       const sourceLine = String(b.source || ''), into = String(b.target || '');
-      if (!validLine(sourceLine) || !validLine(into)) bad('Pick the two lines!');
-      if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line!');
-      if (src.id === repo.id && sourceLine === into) bad('Pick two different lines!');
-      if (!(await lineHead(D, repo.id, into))) bad('That target line does not exist yet!');
+      if (!validLine(sourceLine) || !validLine(into)) bad('Pick the two lines.');
+      if (into === (await repoSettingsOf(D, repo.id)).defaultLine) bad('A knife goes into a line other than the main line.');
+      if (src.id === repo.id && sourceLine === into) bad('Pick two different lines.');
+      if (!(await lineHead(D, repo.id, into))) bad('That target line does not exist yet.');
       const message = cleanLine(b.message, 200) || 'Knife "' + sourceLine + '" into "' + into + '"';
       const r = await mergeLines(D, repo, src, sourceLine, into, user, { message, resolutions: b.resolutions });
-      if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each!', conflicts: r.conflicts }, 409);
+      if (r.conflicts) return json({ error: 'Some files changed on both sides. Choose which version to keep for each.', conflicts: r.conflicts }, 409);
       await closeIssuesFrom(D, repo.id, [message]);
       return json({ merged: r.newHead, fastForward: r.fastForward, into });
     }
@@ -1657,12 +1677,12 @@ async function route(req, env, url) {
     // --- Whisk: combine several pull requests into one new pull request
     if (action === 'whisk') {
       if (seg[4] === 'blob' && seg[5] && method === 'GET') {
-        if (!/^[a-f0-9]{64}$/.test(seg[5])) bad('Bad fingerprint!');
+        if (!/^[a-f0-9]{64}$/.test(seg[5])) bad('Bad fingerprint.');
         const nums = String(url.searchParams.get('prs') || '').split(',').map((x) => parseInt(x, 10)).filter((x) => Number.isInteger(x)).slice(0, 10);
         const ids = [repo.id];
         if (nums.length) (await D.all(`SELECT DISTINCT source_repo_id FROM prs WHERE repo_id=? AND number IN (${nums.map(() => '?').join(',')})`, repo.id, ...nums)).forEach((r) => ids.push(r.source_repo_id));
         const bl = await D.first(`SELECT b.enc, b.content, b.size FROM blobs b JOIN repo_blobs rb ON rb.hash=b.hash WHERE b.hash=? AND rb.repo_id IN (${ids.map(() => '?').join(',')}) LIMIT 1`, seg[5], ...ids);
-        if (!bl) bad('We could not find that file!', 404);
+        if (!bl) bad('We could not find that file.', 404);
         return json(bl);
       }
       if ((seg[4] === 'preview' || !seg[4]) && method === 'POST') {
@@ -1671,18 +1691,18 @@ async function route(req, env, url) {
         await rate(D, 'whisk:' + user.id, seg[4] ? 120 : 30, 3600);
         const b = await readJson(req, 8000);
         const variation = String(b.variation || 'fold');
-        if (!WHISK_VARIATIONS[variation]) bad('Pick one of the whisk variations!');
+        if (!WHISK_VARIATIONS[variation]) bad('Pick one of the whisk variations.');
         const order = [...new Set((Array.isArray(b.prs) ? b.prs : []).map((n) => parseInt(n, 10)))].filter((n) => Number.isInteger(n));
-        if (order.length < 2) bad('Pick at least two pull requests to whisk!');
-        if (order.length > 10) bad('A whisk can mix up to 10 pull requests!');
+        if (order.length < 2) bad('Pick at least two pull requests to whisk.');
+        if (order.length > 10) bad('A whisk can mix up to 10 pull requests.');
         const target = String(b.target || (await repoSettingsOf(D, repo.id)).defaultLine);
-        if (!validLine(target)) bad('Bad line name!');
+        if (!validLine(target)) bad('Bad line name.');
         const rows = await D.all(`SELECT p.*, u.username AS author FROM prs p JOIN users u ON u.id=p.user_id WHERE p.repo_id=? AND p.number IN (${order.map(() => '?').join(',')})`, repo.id, ...order);
         const byNum = new Map(rows.map((r) => [r.number, r]));
         const prs = order.map((n) => byNum.get(n));
-        if (prs.some((x) => !x)) bad('We could not find one of those pull requests!', 404);
-        if (prs.some((x) => x.state !== 'open')) bad('Only open pull requests can be whisked!');
-        if (await D.first(`SELECT 1 AS x FROM whisks WHERE pr_id IN (${prs.map(() => '?').join(',')})`, ...prs.map((x) => x.id))) bad('A whisked pull request cannot be whisked again!');
+        if (prs.some((x) => !x)) bad('We could not find one of those pull requests.', 404);
+        if (prs.some((x) => x.state !== 'open')) bad('Only open pull requests can be whisked.');
+        if (await D.first(`SELECT 1 AS x FROM whisks WHERE pr_id IN (${prs.map(() => '?').join(',')})`, ...prs.map((x) => x.id))) bad('A whisked pull request cannot be whisked again.');
         const plan = await planWhisk(D, repo, prs, variation, target, user);
         if (seg[4] === 'preview') {
           if (!plan.ok) return json({ ok: false, error: plan.error, conflicts: plan.conflicts || {}, skipped: plan.skipped || [] });
@@ -1702,15 +1722,15 @@ async function route(req, env, url) {
       asOwner();
       const b = await readJson(req, 1000);
       const u = await D.first('SELECT id, username FROM users WHERE username=?', String(b.username || '').trim());
-      if (!u) bad('We could not find that person!', 404);
-      if (u.id === user.id) bad('You already own this repo!');
-      if ((await D.first('SELECT COUNT(*) AS n FROM collaborators WHERE repo_id=?', repo.id)).n >= 20) bad('A repo can have 20 collaborators!');
+      if (!u) bad('We could not find that person.', 404);
+      if (u.id === user.id) bad('You already own this repo.');
+      if ((await D.first('SELECT COUNT(*) AS n FROM collaborators WHERE repo_id=?', repo.id)).n >= 20) bad('A repo can have 20 collaborators.');
       await D.run('INSERT OR IGNORE INTO collaborators(repo_id,user_id) VALUES(?,?)', repo.id, u.id);
       return json({ ok: true });
     }
     if (action === 'collaborators' && seg[4] && method === 'DELETE') {
       need();
-      if (!repo.isOwner && user.username.toLowerCase() !== String(seg[4]).toLowerCase()) bad('Only the owner can remove other people!', 403);
+      if (!repo.isOwner && user.username.toLowerCase() !== String(seg[4]).toLowerCase()) bad('Only the owner can remove other people.', 403);
       await D.run('DELETE FROM collaborators WHERE repo_id=? AND user_id=(SELECT id FROM users WHERE username=?)', repo.id, seg[4]);
       return json({ ok: true });
     }
@@ -1718,7 +1738,7 @@ async function route(req, env, url) {
     // --- every save that changed one file
     if (action === 'history' && method === 'GET') {
       const path = url.searchParams.get('path') || '';
-      if (!validPath(path)) bad('That is not a good file path!');
+      if (!validPath(path)) bad('That is not a good file path.');
       const head = await lineHead(D, repo.id, url.searchParams.get('line') || 'main');
       const list = (await chain(D, repo.id, head, 300, true)).map((x) => ({ ...x, tree: JSON.parse(x.tree) }));
       const out = [];
@@ -1735,7 +1755,7 @@ async function route(req, env, url) {
       const at = url.searchParams.get('at') || (await lineHead(D, repo.id, url.searchParams.get('line') || 'main'));
       if (!at) return json({ files: 0, bytes: 0, languages: [] });
       const sv = await D.first('SELECT tree FROM saves WHERE repo_id=? AND id=?', repo.id, at);
-      if (!sv) bad('We could not find that save!', 404);
+      if (!sv) bad('We could not find that save.', 404);
       const tree = JSON.parse(sv.tree);
       const paths = Object.keys(tree).slice(0, 2000);
       const sizes = new Map();
@@ -1759,13 +1779,13 @@ async function route(req, env, url) {
     }
     if (action === 'line' && seg[4] && method === 'DELETE') {
       asWriter();
-      if (seg[4] === 'main') bad('The main line stays!');
+      if (seg[4] === 'main') bad('The main line stays.');
       await D.run('DELETE FROM refs WHERE repo_id=? AND name=?', repo.id, seg[4]);
       return json({ ok: true });
     }
   }
 
-  return json({ error: 'There is nothing at that address!' }, 404);
+  return json({ error: 'There is nothing at that address.' }, 404);
 }
 
 export default {
@@ -1780,7 +1800,7 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);
-      return json({ error: 'Something went wrong on our side. Try again!' }, 500);
+      return json({ error: 'Something went wrong on our side. Try again.' }, 500);
     }
   },
 };

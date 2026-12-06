@@ -1791,9 +1791,12 @@ async function route(req, env, url) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // other web pages (like the Tiv editor) may call the API with a token in the Authorization header; no cookies travel cross-site, so this only ever works for people who hold a token
+    if (req.method === 'OPTIONS' && url.pathname.startsWith('/api/')) return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400' } });
     try {
       await ensureSchema(env);
       const res = await route(req, env, url);
+      if (url.pathname.startsWith('/api/') && (req.headers.get('authorization') || '').startsWith('Bearer ') && !res.headers.get('access-control-allow-origin')) { const h = new Headers(res.headers); h.set('access-control-allow-origin', '*'); return new Response(res.body, { status: res.status, headers: h }); }
       // anyone's web page may READ public repo data (for example Suave's sound.mint); no cookies are sent cross-site, so private repos stay private
       if (req.method === 'GET' && url.pathname.startsWith('/api/r/')) { const h = new Headers(res.headers); h.set('access-control-allow-origin', '*'); return new Response(res.body, { status: res.status, headers: h }); }
       return res;
